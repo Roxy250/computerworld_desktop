@@ -1,0 +1,8 @@
+/target
+*.exe
+*.pdf
+*.zip
+key.json
+.env
+settings.toml
+/private/

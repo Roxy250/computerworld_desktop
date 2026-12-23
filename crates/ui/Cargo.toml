@@ -1,0 +1,12 @@
+[package]
+name = "cw-ui"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+cw-core.workspace = true
+egui.workspace = true
+
+[lints]
+workspace = true

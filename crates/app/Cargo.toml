@@ -1,0 +1,13 @@
+[package]
+name = "computerworld"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+cw-core.workspace = true
+cw-ui.workspace = true
+eframe.workspace = true
+
+[lints]
+workspace = true
