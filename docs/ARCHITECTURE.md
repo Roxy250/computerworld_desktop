@@ -6,8 +6,10 @@
 | `crates/ui` (`cw-ui`) | tokens, theme, shared widgets | core, egui |
 | `crates/app` (`computerworld`) | window, sidebar, screens | core, ui, eframe |
 
-Planned: `crates/print` (page sizes, A4 layout, PDF output) and `crates/tools/<name>` (logic plus screen).
-Tools never depend on each other.
+| `crates/print` (`cw-print`) | open (password) PDFs, place vector crops, write sheets | core, krilla |
+| `crates/tools/<name>` (`cw-<name>`) | one tool group: logic plus screen | core, ui, print |
+
+Tools never depend on each other. `cw-print` takes top-left point coordinates, like PyMuPDF.
 
 ## Decisions
 - Theme: only the selection is inverted. egui takes "strong" text colour from the pressed state.
@@ -15,5 +17,7 @@ Tools never depend on each other.
 - Long work runs through `cw_core::jobs::spawn`; the UI thread never blocks.
 - Money is stored as integer paise.
 - Settings: TOML in `%APPDATA%\ComputerWorld`.
-- Later: pdfium-render (read), krilla (write), image/imageproc, rusqlite.
+- PDF: krilla (write) with its hayro reader; pure Rust, no DLL. lopdf was tried and dropped: it cannot
+  open files that store the encryption entry directly in the trailer (PyMuPDF writes these).
+- Later: hayro (PDF to PNG, to be checked against the Python output), image/imageproc, rusqlite.
 - Frozen contracts: files marked `FROZEN CONTRACT`, all public signatures in stubs, every `Cargo.toml`.

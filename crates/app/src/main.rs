@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 
 use cw_core::{Page, Settings, ThemeChoice, data_dir, logging};
+use cw_idcards::IdCardsScreen;
 use cw_ui::{GalleryState, theme};
 use eframe::egui;
 
@@ -46,6 +47,7 @@ struct App {
     settings: Settings,
     settings_path: PathBuf,
     gallery: GalleryState,
+    id_cards: IdCardsScreen,
 }
 
 impl App {
@@ -55,6 +57,7 @@ impl App {
             settings,
             settings_path,
             gallery: GalleryState::default(),
+            id_cards: IdCardsScreen::default(),
         }
     }
 
@@ -163,6 +166,7 @@ impl App {
     fn show_page(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().show(ui, |ui| match self.page {
             Page::Settings => self.show_settings(ui),
+            Page::IdCards => self.id_cards.show(ui),
             page => {
                 if let Some(tools) = tools_for_page(page) {
                     for tool in tools {

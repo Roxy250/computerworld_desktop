@@ -1,0 +1,13 @@
+[package]
+name = "cw-print"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+cw-core.workspace = true
+hayro-syntax.workspace = true
+krilla.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,17 @@
+[package]
+name = "cw-idcards"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+cw-core.workspace = true
+cw-print.workspace = true
+cw-ui.workspace = true
+egui.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+rfd.workspace = true
+
+[lints]
+workspace = true

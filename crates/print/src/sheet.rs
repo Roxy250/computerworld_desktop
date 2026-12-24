@@ -1,0 +1,176 @@
+use cw_core::Result;
+use krilla::Document;
+use krilla::color::luma;
+use krilla::geom::{Path, PathBuilder, Rect, Size, Transform};
+use krilla::num::NormalizedF32;
+use krilla::page::PageSettings;
+use krilla::paint::{FillRule, Stroke, StrokeDash};
+use krilla::surface::Surface;
+
+use crate::Area;
+use crate::source::{Source, invalid};
+
+enum Item {
+    Card {
+        source: Source,
+        crop: Area,
+        left: f32,
+        top: f32,
+    },
+    Outline {
+        area: Area,
+        gray: f32,
+        width: f32,
+    },
+    CutLine {
+        top: f32,
+        gray: f32,
+        width: f32,
+        dash: f32,
+    },
+}
+
+/// A new PDF with pages of one size.
+pub struct Sheet {
+    width: f32,
+    height: f32,
+    pages: Vec<Vec<Item>>,
+}
+
+impl Sheet {
+    pub fn new(width: f32, height: f32) -> Self {
+        Self {
+            width,
+            height,
+            pages: Vec::new(),
+        }
+    }
+
+    pub fn page_count(&self) -> usize {
+        self.pages.len()
+    }
+
+    /// Later drawing goes on this page.
+    pub fn new_page(&mut self) {
+        self.pages.push(Vec::new());
+    }
+
+    fn push(&mut self, item: Item) {
+        if let Some(page) = self.pages.last_mut() {
+            page.push(item);
+        }
+    }
+
+    /// Places the `crop` part of a source page at full size, with its top-left
+    /// corner at (`left`, `top`).
+    pub fn place(&mut self, source: &Source, crop: Area, left: f32, top: f32) {
+        self.push(Item::Card {
+            source: source.clone(),
+            crop,
+            left,
+            top,
+        });
+    }
+
+    /// An outline centred on the edges of `area`.
+    pub fn stroke_rect(&mut self, area: Area, gray: f32, width: f32) {
+        self.push(Item::Outline { area, gray, width });
+    }
+
+    /// A dashed line across the whole page.
+    pub fn cut_line(&mut self, top: f32, gray: f32, width: f32, dash: f32) {
+        self.push(Item::CutLine {
+            top,
+            gray,
+            width,
+            dash,
+        });
+    }
+
+    /// The finished PDF file.
+    pub fn finish(self) -> Result<Vec<u8>> {
+        let settings = PageSettings::from_wh(self.width, self.height)
+            .ok_or_else(|| invalid("The page size is not valid"))?;
+        let mut doc = Document::new();
+        for items in &self.pages {
+            let mut page = doc.start_page_with(settings.clone());
+            let mut surface = page.surface();
+            for item in items {
+                draw(&mut surface, item, self.width)?;
+            }
+            surface.finish();
+            page.finish();
+        }
+        doc.finish()
+            .map_err(|_| invalid("Could not build the PDF; one of the input files is not usable"))
+    }
+}
+
+fn rect_path(area: Area) -> Result<Path> {
+    let mut path = PathBuilder::new();
+    let rect = Rect::from_xywh(area.left, area.top, area.width, area.height)
+        .ok_or_else(|| invalid("A layout size is not valid"))?;
+    path.push_rect(rect);
+    path.finish()
+        .ok_or_else(|| invalid("A layout size is not valid"))
+}
+
+fn outline(gray: f32, width: f32, dash: Option<f32>) -> Stroke {
+    // `gray` is 0.0 (black) to 1.0 (white).
+    let level = (gray.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Stroke {
+        paint: luma::Color::new(level).into(),
+        width,
+        opacity: NormalizedF32::ONE,
+        dash: dash.map(|d| StrokeDash {
+            array: vec![d, d],
+            offset: 0.0,
+        }),
+        ..Stroke::default()
+    }
+}
+
+fn draw(surface: &mut Surface<'_>, item: &Item, page_width: f32) -> Result<()> {
+    match item {
+        Item::Card {
+            source,
+            crop,
+            left,
+            top,
+        } => {
+            let slot = Area {
+                left: *left,
+                top: *top,
+                ..*crop
+            };
+            let size = Size::from_wh(source.size.0, source.size.1)
+                .ok_or_else(|| invalid("This PDF has no page size"))?;
+            surface.push_clip_path(&rect_path(slot)?, &FillRule::NonZero);
+            surface.push_transform(&Transform::from_translate(left - crop.left, top - crop.top));
+            surface.draw_pdf_page(&source.pdf, size, 0);
+            surface.pop();
+            surface.pop();
+        }
+        Item::Outline { area, gray, width } => {
+            surface.set_fill(None);
+            surface.set_stroke(Some(outline(*gray, *width, None)));
+            surface.draw_path(&rect_path(*area)?);
+        }
+        Item::CutLine {
+            top,
+            gray,
+            width,
+            dash,
+        } => {
+            let mut path = PathBuilder::new();
+            path.move_to(0.0, *top);
+            path.line_to(page_width, *top);
+            if let Some(path) = path.finish() {
+                surface.set_fill(None);
+                surface.set_stroke(Some(outline(*gray, *width, Some(*dash))));
+                surface.draw_path(&path);
+            }
+        }
+    }
+    Ok(())
+}

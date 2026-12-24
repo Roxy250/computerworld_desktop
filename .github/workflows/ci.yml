@@ -10,7 +10,7 @@ jobs:
       - name: Reject Rust files in the wrong folder
         shell: bash
         run: |
-          bad=$(git ls-files '*.rs' | grep -vE '^crates/[^/]+/(src|tests|examples)/' || true)
+          bad=$(git ls-files '*.rs' | grep -vE '^crates/(tools/)?[^/]+/(src|tests|examples)/' || true)
           if [ -n "$bad" ]; then echo "Move these under crates/<name>/src:"; echo "$bad"; exit 1; fi
       - run: rustup show
       - uses: Swatinem/rust-cache@v2
