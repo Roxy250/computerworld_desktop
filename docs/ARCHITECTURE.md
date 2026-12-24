@@ -10,6 +10,7 @@ Planned: `crates/print` (page sizes, A4 layout, PDF output) and `crates/tools/<n
 Tools never depend on each other.
 
 ## Decisions
+- Theme: only the selection is inverted. egui takes "strong" text colour from the pressed state.
 - egui/eframe 0.38.1 with the `glow` renderer; no async runtime.
 - Long work runs through `cw_core::jobs::spawn`; the UI thread never blocks.
 - Money is stored as integer paise.

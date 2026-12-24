@@ -33,7 +33,7 @@ const OPTIONS: [&str; 3] = ["A4 Print", "4x6 Photo", "Single Card"];
 pub fn gallery(ui: &mut egui::Ui, state: &mut GalleryState) {
     let palette = tokens::palette(ui.visuals().dark_mode);
 
-    ui.heading(RichText::new("Widget Gallery").color(palette.text));
+    ui.heading("Widget gallery");
     ui.add_space(tokens::SPACE);
 
     ui.horizontal(|ui| {
@@ -73,20 +73,16 @@ pub fn gallery(ui: &mut egui::Ui, state: &mut GalleryState) {
     ui.add_space(tokens::SPACE);
 
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Label:").color(palette.text));
+        ui.label("Label:");
         ui.text_edit_singleline(&mut state.sample_text);
 
-        ui.checkbox(&mut state.checked, RichText::new("Enabled").color(palette.text));
+        ui.checkbox(&mut state.checked, "Enabled");
 
-        egui::ComboBox::from_label(RichText::new("Preset").color(palette.text))
+        egui::ComboBox::from_label("Preset")
             .selected_text(OPTIONS[state.selected_option.min(OPTIONS.len() - 1)])
             .show_ui(ui, |combo_ui| {
                 for (idx, option) in OPTIONS.iter().enumerate() {
-                    combo_ui.selectable_value(
-                        &mut state.selected_option,
-                        idx,
-                        RichText::new(*option).color(palette.text),
-                    );
+                    combo_ui.selectable_value(&mut state.selected_option, idx, *option);
                 }
             });
     });
@@ -94,7 +90,7 @@ pub fn gallery(ui: &mut egui::Ui, state: &mut GalleryState) {
     ui.add_space(tokens::SPACE);
 
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Progress:").color(palette.text));
+        ui.label("Progress:");
         let max_done = state.total.max(1);
         let mut slider_val = state.done.min(max_done);
         if ui
@@ -121,7 +117,5 @@ pub fn gallery(ui: &mut egui::Ui, state: &mut GalleryState) {
 
     ui.add_space(tokens::SPACE);
 
-    ui.label(
-        RichText::new(format!("Last action: {}", state.last_action)).color(palette.muted),
-    );
+    ui.label(RichText::new(format!("Last action: {}", state.last_action)).color(palette.muted));
 }

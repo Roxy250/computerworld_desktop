@@ -1,6 +1,8 @@
 //! Shared UI widgets styled strictly from `crate::tokens`.
 
-use egui::{Color32, CornerRadius, FontId, RichText, Sense, Stroke, TextStyle, Ui, Vec2, pos2};
+use egui::{
+    Color32, CornerRadius, FontId, Response, RichText, Sense, Stroke, TextStyle, Ui, Vec2, pos2,
+};
 
 use crate::tokens;
 
@@ -113,7 +115,7 @@ pub fn secondary_button(ui: &mut Ui, text: &str) -> Response {
 
     let text_galley = ui
         .painter()
-        .layout_no_wrap(text.to_owned(), font_id, palette.text);
+        .layout_no_wrap(text.to_owned(), font_id.clone(), palette.text);
     let desired_size = Vec2::new(
         (text_galley.size().x + tokens::SPACE * 3.0).max(tokens::BUTTON_HEIGHT * 2.0),
         tokens::BUTTON_HEIGHT,
@@ -129,12 +131,14 @@ pub fn secondary_button(ui: &mut Ui, text: &str) -> Response {
             (palette.background, palette.line, palette.text)
         };
         ui.painter().rect_filled(rect, radius, bg);
-        ui.painter()
-            .rect_stroke(rect, radius, Stroke::new(1.0, border_color), egui::StrokeKind::Inside);
+        ui.painter().rect_stroke(
+            rect,
+            radius,
+            Stroke::new(1.0, border_color),
+            egui::StrokeKind::Inside,
+        );
 
-        let galley = ui
-            .painter()
-            .layout_no_wrap(text.to_owned(), font_id, fg);
+        let galley = ui.painter().layout_no_wrap(text.to_owned(), font_id, fg);
         let text_pos = pos2(
             rect.center().x - galley.size().x * 0.5,
             rect.center().y - galley.size().y * 0.5,
@@ -177,13 +181,19 @@ pub fn file_row(ui: &mut Ui, name: &str, status: Status, note: &str) {
         let display_name = truncate_middle(name, max_name_chars);
         child_ui.label(RichText::new(display_name).color(palette.text));
 
-        child_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |right_ui| {
-            status_label(right_ui, status, note);
-        });
+        child_ui.with_layout(
+            egui::Layout::right_to_left(egui::Align::Center),
+            |right_ui| {
+                status_label(right_ui, status, note);
+            },
+        );
 
         let line_y = row_rect.bottom() - 0.5;
         ui.painter().line_segment(
-            [pos2(row_rect.left(), line_y), pos2(row_rect.right(), line_y)],
+            [
+                pos2(row_rect.left(), line_y),
+                pos2(row_rect.right(), line_y),
+            ],
             Stroke::new(1.0, palette.line),
         );
     }
@@ -200,10 +210,22 @@ fn draw_dashed_rect(
     let _ = radius;
     let step = (dash_len + gap_len).max(2.0);
     let edges = [
-        (pos2(rect.left(), rect.top()), pos2(rect.right(), rect.top())),
-        (pos2(rect.right(), rect.top()), pos2(rect.right(), rect.bottom())),
-        (pos2(rect.right(), rect.bottom()), pos2(rect.left(), rect.bottom())),
-        (pos2(rect.left(), rect.bottom()), pos2(rect.left(), rect.top())),
+        (
+            pos2(rect.left(), rect.top()),
+            pos2(rect.right(), rect.top()),
+        ),
+        (
+            pos2(rect.right(), rect.top()),
+            pos2(rect.right(), rect.bottom()),
+        ),
+        (
+            pos2(rect.right(), rect.bottom()),
+            pos2(rect.left(), rect.bottom()),
+        ),
+        (
+            pos2(rect.left(), rect.bottom()),
+            pos2(rect.left(), rect.top()),
+        ),
     ];
 
     for (start, end) in edges {
@@ -216,10 +238,7 @@ fn draw_dashed_rect(
         let mut dist = 0.0;
         while dist < length {
             let seg_end = (dist + dash_len).min(length);
-            painter.line_segment(
-                [start + dir * dist, start + dir * seg_end],
-                stroke,
-            );
+            painter.line_segment([start + dir * dist, start + dir * seg_end], stroke);
             dist += step;
         }
     }
@@ -235,7 +254,8 @@ pub fn drop_zone(ui: &mut Ui, text: &str) -> Response {
 
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, height), Sense::click());
     if ui.is_rect_visible(rect) {
-        let (fill, border_color, fg) = if response.hovered() || response.is_pointer_button_down_on() {
+        let (fill, border_color, fg) = if response.hovered() || response.is_pointer_button_down_on()
+        {
             (palette.side, palette.text, palette.text)
         } else {
             (palette.background, palette.muted, palette.text)
@@ -257,9 +277,7 @@ pub fn drop_zone(ui: &mut Ui, text: &str) -> Response {
             .get(&TextStyle::Body)
             .cloned()
             .unwrap_or_else(|| FontId::proportional(tokens::TEXT_BODY));
-        let galley = ui
-            .painter()
-            .layout_no_wrap(text.to_owned(), font_id, fg);
+        let galley = ui.painter().layout_no_wrap(text.to_owned(), font_id, fg);
         let text_pos = pos2(
             rect.center().x - galley.size().x * 0.5,
             rect.center().y - galley.size().y * 0.5,
@@ -287,7 +305,8 @@ pub fn progress_row(ui: &mut Ui, done: usize, total: usize) -> bool {
         let bar_width = (ui.available_width() - cancel_width - label_width - tokens::SPACE * 2.0)
             .max(tokens::BUTTON_HEIGHT * 2.0);
 
-        let (bar_rect, _) = ui.allocate_exact_size(Vec2::new(bar_width, bar_height), Sense::hover());
+        let (bar_rect, _) =
+            ui.allocate_exact_size(Vec2::new(bar_width, bar_height), Sense::hover());
         if ui.is_rect_visible(bar_rect) {
             ui.painter().rect_filled(bar_rect, radius, palette.side);
             ui.painter().rect_stroke(

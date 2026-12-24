@@ -1,5 +1,7 @@
 # Guide for AI contributors
 
+Used only when the lead hands a large task to another AI.
+
 1. Do only your task file. Do not redesign the architecture.
 2. Edit only the files it lists. Never edit `Cargo.toml`, `Cargo.lock`, frozen contracts or other crates.
 3. Return each changed file **complete**, with its path, not fragments.

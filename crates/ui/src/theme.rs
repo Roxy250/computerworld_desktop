@@ -43,12 +43,11 @@ fn apply_palette_to_style(style: &mut Style, palette: &Palette, dark_mode: bool)
     };
 
     visuals.dark_mode = dark_mode;
-    visuals.override_text_color = Some(palette.text);
+    // No override_text_color: it would paint selected items black on black.
     visuals.panel_fill = palette.background;
     visuals.window_fill = palette.background;
     visuals.extreme_bg_color = palette.side;
     visuals.faint_bg_color = palette.side;
-    visuals.code_bg_color = palette.side;
 
     visuals.window_corner_radius = radius;
     visuals.menu_corner_radius = radius;
@@ -72,17 +71,15 @@ fn apply_palette_to_style(style: &mut Style, palette: &Palette, dark_mode: bool)
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, palette.text);
     visuals.widgets.hovered.corner_radius = radius;
 
-    visuals.widgets.active.bg_fill = palette.text;
-    visuals.widgets.active.weak_bg_fill = palette.text;
-    visuals.widgets.active.bg_stroke = Stroke::new(1.0, palette.text);
-    visuals.widgets.active.fg_stroke = Stroke::new(1.0, palette.background);
-    visuals.widgets.active.corner_radius = radius;
-
-    visuals.widgets.open.bg_fill = palette.text;
-    visuals.widgets.open.weak_bg_fill = palette.text;
-    visuals.widgets.open.bg_stroke = Stroke::new(1.0, palette.text);
-    visuals.widgets.open.fg_stroke = Stroke::new(1.0, palette.background);
-    visuals.widgets.open.corner_radius = radius;
+    // egui also takes the colour of "strong" text from `active.fg_stroke`, so
+    // these two states must not be inverted. Only the selection is.
+    for state in [&mut visuals.widgets.active, &mut visuals.widgets.open] {
+        state.bg_fill = palette.line;
+        state.weak_bg_fill = palette.line;
+        state.bg_stroke = Stroke::new(1.0, palette.text);
+        state.fg_stroke = Stroke::new(1.0, palette.text);
+        state.corner_radius = radius;
+    }
 
     visuals.selection.bg_fill = palette.text;
     visuals.selection.stroke = Stroke::new(1.0, palette.background);
