@@ -1,0 +1,335 @@
+// Hide the console window in release builds.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::path::PathBuf;
+
+use cw_core::{logging, data_dir, Page, Settings, ThemeChoice};
+use cw_ui::{theme, GalleryState};
+use eframe::egui;
+
+fn main() -> eframe::Result {
+    let dir = data_dir();
+    logging::init(&dir);
+
+    let settings_path = dir.join("settings.toml");
+    let settings = match Settings::load(&settings_path) {
+        Ok(settings) => settings,
+        Err(_) => {
+            logging::log(logging::Level::Error, "Failed to load settings; using defaults");
+            Settings::default()
+        }
+    };
+
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1366.0, 768.0])
+            .with_min_inner_size([900.0, 560.0]),
+        ..Default::default()
+    };
+
+    eframe::run_native(
+        "Computer World",
+        options,
+        Box::new(move |cc| {
+            theme::apply(&cc.egui_ctx, settings.theme);
+            cc.egui_ctx
+                .set_zoom_factor(settings.zoom_percent as f32 / 100.0);
+
+            Ok(Box::new(App::new(settings, settings_path)))
+        }),
+    )
+}
+
+struct App {
+    page: Page,
+    settings: Settings,
+    settings_path: PathBuf,
+    gallery: GalleryState,
+}
+
+impl App {
+    fn new(settings: Settings, settings_path: PathBuf) -> Self {
+        Self {
+            page: Page::default(),
+            settings,
+            settings_path,
+            gallery: GalleryState::default(),
+        }
+    }
+
+    fn handle_zoom_shortcuts(&mut self, ctx: &egui::Context) {
+        let (ctrl, increase, decrease) = ctx.input(|input| {
+            (
+                input.modifiers.ctrl,
+                input.key_pressed(egui::Key::Plus),
+                input.key_pressed(egui::Key::Minus),
+            )
+        });
+
+        if !ctrl {
+            return;
+        }
+
+        if increase {
+            self.settings.zoom_percent = self.settings.zoom_percent.saturating_add(5).min(150);
+        } else if decrease {
+            self.settings.zoom_percent = self.settings.zoom_percent.saturating_sub(5).max(90);
+        }
+    }
+
+    fn persist_if_changed(&self, previous: &Settings) {
+        if self.settings != *previous
+            && self.settings.save(&self.settings_path).is_err()
+        {
+            logging::log(logging::Level::Error, "Failed to save settings");
+        }
+    }
+
+    fn show_sidebar(&mut self, ui: &mut egui::Ui) {
+        let width = if self.settings.sidebar_collapsed {
+            cw_ui::tokens::SIDEBAR_COLLAPSED_WIDTH
+        } else {
+            cw_ui::tokens::SIDEBAR_WIDTH
+        };
+
+        egui::Panel::left("sidebar")
+            .exact_size(width)
+            .resizable(false)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    if self.settings.sidebar_collapsed {
+                        if ui.button(">>").clicked() {
+                            self.settings.sidebar_collapsed = false;
+                        }
+                    } else {
+                        ui.label("Computer World");
+                        if ui.button("<<").clicked() {
+                            self.settings.sidebar_collapsed = true;
+                        }
+                    }
+                });
+
+                ui.separator();
+
+                for page in Page::ALL {
+                    let label = if self.settings.sidebar_collapsed {
+                        short_page_label(page)
+                    } else {
+                        page.title()
+                    };
+
+                    if ui.selectable_label(self.page == page, label).clicked() {
+                        self.page = page;
+                    }
+                }
+            });
+    }
+
+    fn show_bill_panel(&self, ui: &mut egui::Ui) {
+        if !self.settings.bill_panel_visible {
+            return;
+        }
+
+        egui::Panel::right("current_bill")
+            .exact_size(cw_ui::tokens::BILL_PANEL_WIDTH)
+            .resizable(false)
+            .show(ui, |ui| {
+                ui.heading("Current bill");
+                ui.separator();
+                ui.label("No bill is open yet.");
+                ui.label("Bill details will appear here.");
+            });
+    }
+
+    fn show_header(&mut self, ui: &mut egui::Ui) {
+        egui::Panel::top("header").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.heading(self.page.title());
+                ui.separator();
+
+                let bill_action = if self.settings.bill_panel_visible {
+                    "Hide bill"
+                } else {
+                    "Show bill"
+                };
+
+                if ui.button(bill_action).clicked() {
+                    self.settings.bill_panel_visible = !self.settings.bill_panel_visible;
+                }
+            });
+        });
+    }
+
+    fn show_page(&mut self, ui: &mut egui::Ui) {
+        egui::ScrollArea::vertical().show(ui, |ui| match self.page {
+            Page::Settings => self.show_settings(ui),
+            page => {
+                if let Some(tools) = tools_for_page(page) {
+                    for tool in tools {
+                        ui.horizontal(|ui| {
+                            ui.label(*tool);
+                            ui.label("Coming soon");
+                        });
+                        ui.separator();
+                    }
+                } else {
+                    ui.label("Coming later");
+                }
+            }
+        });
+    }
+
+    fn show_settings(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Appearance");
+
+        ui.horizontal(|ui| {
+            ui.label("Theme");
+            egui::ComboBox::from_id_salt("theme_choice")
+                .selected_text(theme_label(self.settings.theme))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut self.settings.theme,
+                        ThemeChoice::System,
+                        "System",
+                    );
+                    ui.selectable_value(
+                        &mut self.settings.theme,
+                        ThemeChoice::Light,
+                        "Light",
+                    );
+                    ui.selectable_value(
+                        &mut self.settings.theme,
+                        ThemeChoice::Dark,
+                        "Dark",
+                    );
+                });
+        });
+
+        ui.horizontal(|ui| {
+            ui.label("Zoom");
+            ui.add(
+                egui::Slider::new(&mut self.settings.zoom_percent, 90..=150)
+                    .suffix("%"),
+            );
+        });
+
+        ui.separator();
+        ui.heading("UI component gallery");
+        cw_ui::gallery(ui, &mut self.gallery);
+    }
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        let previous = self.settings.clone();
+
+        self.handle_zoom_shortcuts(&ctx);
+
+        self.show_header(ui);
+        self.show_sidebar(ui);
+        self.show_bill_panel(ui);
+
+        egui::CentralPanel::default().show(ui, |ui| {
+            self.show_page(ui);
+        });
+
+        if self.settings.theme != previous.theme {
+            theme::apply(&ctx, self.settings.theme);
+        }
+
+        if self.settings.zoom_percent != previous.zoom_percent {
+            ctx.set_zoom_factor(self.settings.zoom_percent as f32 / 100.0);
+        }
+
+        self.persist_if_changed(&previous);
+    }
+}
+
+fn short_page_label(page: Page) -> &'static str {
+    match page {
+        Page::IdCards => "ID",
+        Page::Photos => "PH",
+        Page::Pdf => "PD",
+        Page::Qr => "QR",
+        Page::Documents => "DO",
+        Page::PriceList => "PL",
+        Page::Customers => "CU",
+        Page::Applications => "AP",
+        Page::Summary => "DS",
+        Page::Settings => "SE",
+    }
+}
+
+fn theme_label(theme: ThemeChoice) -> &'static str {
+    match theme {
+        ThemeChoice::System => "System",
+        ThemeChoice::Light => "Light",
+        ThemeChoice::Dark => "Dark",
+    }
+}
+
+fn tools_for_page(page: Page) -> Option<&'static [&'static str]> {
+    match page {
+        Page::IdCards => Some(&[
+            "Aadhaar",
+            "Ayushman",
+            "E-Shram",
+            "EPIC",
+            "Senior Citizen",
+        ]),
+        Page::Photos => Some(&[
+            "Passport photo",
+            "Batch passport",
+            "Photo slicer",
+            "2x3 sheet",
+            "30-photo sheet",
+            "Polaroid",
+            "Stickers",
+        ]),
+        Page::Pdf => Some(&[
+            "PDF compressor",
+            "Image compressor",
+            "Image converter",
+            "Image to PDF",
+            "Flatten PDF",
+            "PDF to JPG",
+        ]),
+        Page::Qr => Some(&[
+            "Link",
+            "WhatsApp",
+            "Contact card",
+            "Map",
+            "Artistic",
+        ]),
+        Page::Documents => Some(&["Family tree", "Resume"]),
+        Page::PriceList
+        | Page::Customers
+        | Page::Applications
+        | Page::Summary
+        | Page::Settings => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tools_for_page;
+    use cw_core::Page;
+
+    #[test]
+    fn tool_pages_have_the_expected_number_of_entries() {
+        assert_eq!(tools_for_page(Page::IdCards).map_or(0, <[_]>::len), 5);
+        assert_eq!(tools_for_page(Page::Photos).map_or(0, <[_]>::len), 7);
+        assert_eq!(tools_for_page(Page::Pdf).map_or(0, <[_]>::len), 6);
+        assert_eq!(tools_for_page(Page::Qr).map_or(0, <[_]>::len), 5);
+        assert_eq!(tools_for_page(Page::Documents).map_or(0, <[_]>::len), 2);
+    }
+
+    #[test]
+    fn non_tool_pages_are_marked_for_later() {
+        assert!(tools_for_page(Page::PriceList).is_none());
+        assert!(tools_for_page(Page::Customers).is_none());
+        assert!(tools_for_page(Page::Applications).is_none());
+        assert!(tools_for_page(Page::Summary).is_none());
+    }
+}
