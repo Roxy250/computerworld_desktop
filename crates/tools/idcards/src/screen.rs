@@ -4,9 +4,21 @@ use cw_core::jobs::{JobHandle, JobUpdate, spawn};
 use cw_ui::widgets::{Status, drop_zone, file_row, primary_button, progress_row, secondary_button};
 use egui::Ui;
 
-use crate::aadhaar::{self, FileResult, Report};
+use crate::aadhaar;
+use crate::batch::{FileResult, Report};
+use crate::cards::{self, BACK_PAGE_NAME, Kind};
+
+/// The tabs; `None` is Aadhaar, which keeps vector quality.
+const TABS: [(&str, Option<Kind>); 5] = [
+    ("Aadhaar", None),
+    ("Ayushman", Some(Kind::Ayushman)),
+    ("E-Shram", Some(Kind::Eshram)),
+    ("EPIC", Some(Kind::Epic)),
+    ("Senior Citizen", Some(Kind::Senior)),
+];
 
 pub struct IdCardsScreen {
+    kind: Option<Kind>,
     files: Vec<FileResult>,
     move_originals: bool,
     job: Option<JobHandle<Report>>,
@@ -18,6 +30,7 @@ pub struct IdCardsScreen {
 impl Default for IdCardsScreen {
     fn default() -> Self {
         Self {
+            kind: None,
             files: Vec::new(),
             move_originals: true,
             job: None,
@@ -31,6 +44,34 @@ impl Default for IdCardsScreen {
 fn is_pdf(path: &Path) -> bool {
     path.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+}
+
+/// Where an image chosen in the app is kept.
+fn saved_back_page() -> PathBuf {
+    cw_core::data_dir().join("assets").join(BACK_PAGE_NAME)
+}
+
+/// Keeps a PNG copy, so the choice is remembered.
+fn keep_back_page(from: &Path) -> Result<(), String> {
+    let to = saved_back_page();
+    if let Some(folder) = to.parent() {
+        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
+    }
+    image::open(from)
+        .and_then(|picture| picture.save(&to))
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(windows)]
+fn pick_image() -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .add_filter("Image", &["png", "jpg", "jpeg"])
+        .pick_file()
+}
+
+#[cfg(not(windows))]
+fn pick_image() -> Option<PathBuf> {
+    None
 }
 
 #[cfg(windows)]
@@ -92,6 +133,12 @@ impl IdCardsScreen {
         }
     }
 
+    fn clear(&mut self) {
+        self.files.clear();
+        self.saved = None;
+        self.message = None;
+    }
+
     fn finish(&mut self, report: Report) {
         let good = report.files.iter().filter(|f| f.ok).count();
         let failed = report.files.len() - good;
@@ -109,6 +156,12 @@ impl IdCardsScreen {
             ),
             None => (Status::Error, "No card could be added".to_owned()),
         });
+        // Two of the Python tools open the result themselves.
+        if matches!(self.kind, Some(Kind::Ayushman | Kind::Epic))
+            && let Some(pdf) = &report.pdf
+        {
+            open(pdf);
+        }
         self.saved = report.pdf;
         self.files = report.files;
     }
@@ -120,21 +173,57 @@ impl IdCardsScreen {
         self.progress = (0, files.len());
         self.saved = None;
         self.message = None;
+        let kind = self.kind;
         self.job = Some(spawn(
-            move |job| aadhaar::run(files, move_originals, job),
+            move |job| match kind {
+                None => aadhaar::run(files, move_originals, job),
+                Some(kind) => cards::run(kind, files, Some(saved_back_page()), move_originals, job),
+            },
             move || ctx.request_repaint(),
         ));
+    }
+
+    fn show_tabs(&mut self, ui: &mut Ui, busy: bool) {
+        let before = self.kind;
+        ui.add_enabled_ui(!busy, |ui| {
+            ui.horizontal(|ui| {
+                for (name, kind) in TABS {
+                    ui.selectable_value(&mut self.kind, kind, name);
+                }
+            });
+        });
+        // A list made for one card type must not run as another.
+        if self.kind != before {
+            self.clear();
+        }
+        match self.kind {
+            None => {
+                ui.label("Name each PDF as its password, for example GLEN1998.pdf.");
+            }
+            Some(Kind::Ayushman) => {
+                ui.horizontal(|ui| {
+                    ui.label(if saved_back_page().is_file() {
+                        "Back page image: saved."
+                    } else {
+                        "Two-page cards need the back page image (assets\\backpage.png)."
+                    });
+                    if secondary_button(ui, "Choose back page").clicked()
+                        && let Some(file) = pick_image()
+                        && let Err(e) = keep_back_page(&file)
+                    {
+                        self.message = Some((Status::Error, e));
+                    }
+                });
+            }
+            Some(_) => {}
+        }
     }
 
     pub fn show(&mut self, ui: &mut Ui) {
         self.poll();
         let busy = self.job.is_some();
 
-        ui.horizontal(|ui| {
-            ui.strong("Aadhaar");
-            ui.label("Ayushman, E-Shram, EPIC and Senior Citizen are coming next.");
-        });
-        ui.label("Name each PDF as its password, for example GLEN1998.pdf.");
+        self.show_tabs(ui, busy);
 
         if !busy {
             let dropped: Vec<PathBuf> = ui.input(|i| {
@@ -145,7 +234,7 @@ impl IdCardsScreen {
                     .collect()
             });
             self.add(dropped);
-            if drop_zone(ui, "Drop Aadhaar PDFs here, or click to choose").clicked() {
+            if drop_zone(ui, "Drop PDFs here, or click to choose").clicked() {
                 self.add(pick_pdfs());
             }
         }
@@ -177,9 +266,7 @@ impl IdCardsScreen {
                     }
                 }
                 if secondary_button(ui, "Clear list").clicked() {
-                    self.files.clear();
-                    self.saved = None;
-                    self.message = None;
+                    self.clear();
                 }
             });
         }

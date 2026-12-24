@@ -5,10 +5,12 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+chrono.workspace = true
 cw-core.workspace = true
 cw-print.workspace = true
 cw-ui.workspace = true
 egui.workspace = true
+image.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 rfd.workspace = true

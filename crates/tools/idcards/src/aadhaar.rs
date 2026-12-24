@@ -4,6 +4,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::batch::{self, FileResult, Folders, Report, file_name};
+
 use cw_core::jobs::JobContext;
 use cw_core::{AppError, Result};
 use cw_print::{Area, Sheet, Source};
@@ -34,53 +36,6 @@ const FOLD_GAP: f32 = px(10.0);
 const BORDER: f32 = px(2.0);
 const TOP_MARGIN: f32 = px(100.0);
 const GRAY: f32 = 0.5;
-
-/// Where the output and the used originals go.
-#[derive(Debug, PartialEq)]
-pub struct Folders {
-    pub output: PathBuf,
-    pub archive: PathBuf,
-}
-
-impl Folders {
-    /// Next to the PDFs; or beside their folder when it is called `input`,
-    /// which is how the Python tool is laid out.
-    pub fn for_file(file: &Path) -> Self {
-        let dir = file.parent().unwrap_or(Path::new("."));
-        let in_input = dir
-            .file_name()
-            .is_some_and(|n| n.eq_ignore_ascii_case("input"));
-        let base = match dir.parent() {
-            Some(parent) if in_input => parent,
-            _ => dir,
-        };
-        Self {
-            output: base.join("output"),
-            archive: base.join("processed_cards"),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct FileResult {
-    pub path: PathBuf,
-    pub ok: bool,
-    pub note: String,
-}
-
-#[derive(Debug)]
-pub struct Report {
-    pub files: Vec<FileResult>,
-    /// Set when the A4 file was written.
-    pub pdf: Option<PathBuf>,
-    pub pages: usize,
-}
-
-fn file_name(path: &Path) -> String {
-    path.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default()
-}
 
 fn open_card(path: &Path) -> Result<(Source, &'static str)> {
     let password = path
@@ -136,12 +91,6 @@ fn lay_out(sheet: &mut Sheet, cards: &[Source]) {
     }
 }
 
-fn move_into(file: &Path, folder: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(folder)?;
-    // `rename` replaces an older copy, as the Python tool does.
-    fs::rename(file, folder.join(file_name(file)))
-}
-
 /// Builds the A4 file from `files`, in file-name order. A file that fails is
 /// reported and left where it is. Originals move only after the PDF is saved.
 pub fn run(mut files: Vec<PathBuf>, move_originals: bool, job: &JobContext) -> Result<Report> {
@@ -186,11 +135,7 @@ pub fn run(mut files: Vec<PathBuf>, move_originals: bool, job: &JobContext) -> R
     fs::write(&pdf, bytes)?;
 
     if move_originals {
-        for result in results.iter_mut().filter(|r| r.ok) {
-            if let Err(e) = move_into(&result.path, &folders.archive) {
-                result.note = format!("Added, but the original was not moved: {e}");
-            }
-        }
+        batch::archive(&mut results, &folders.archive);
     }
 
     Ok(Report {
@@ -203,15 +148,6 @@ pub fn run(mut files: Vec<PathBuf>, move_originals: bool, job: &JobContext) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn folders_follow_the_python_layout() {
-        let inside = Folders::for_file(Path::new("shop/input/a.pdf"));
-        assert_eq!(inside.output, Path::new("shop/output"));
-        assert_eq!(inside.archive, Path::new("shop/processed_cards"));
-        let loose = Folders::for_file(Path::new("shop/cards/a.pdf"));
-        assert_eq!(loose.output, Path::new("shop/cards/output"));
-    }
 
     #[test]
     fn a_bad_file_is_reported_and_not_moved() {

@@ -4,9 +4,13 @@
 //! All coordinates here are in points with the origin at the top left, as in
 //! PyMuPDF, so layouts carry over from the Python tools unchanged.
 
+pub mod canvas;
+mod raster;
 mod sheet;
 mod source;
 
+pub use image::RgbImage;
+pub use raster::RasterPdf;
 pub use sheet::Sheet;
 pub use source::Source;
 
