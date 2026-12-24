@@ -6,3 +6,5 @@ key.json
 .env
 settings.toml
 /private/
+# Fake, password-protected test files.
+!crates/print/tests/data/*.pdf
