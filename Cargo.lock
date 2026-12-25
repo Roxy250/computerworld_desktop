@@ -272,6 +272,7 @@ version = "0.1.0"
 dependencies = [
  "cw-converter",
  "cw-core",
+ "cw-forms",
  "cw-idcards",
  "cw-media",
  "cw-photos",
@@ -365,7 +366,6 @@ dependencies = [
  "cw-winprint",
  "egui",
  "image",
- "jpeg-encoder",
 ]
 
 [[package]]
@@ -374,6 +374,17 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "toml",
+]
+
+[[package]]
+name = "cw-forms"
+version = "0.1.0"
+dependencies = [
+ "cw-core",
+ "cw-print",
+ "cw-ui",
+ "egui",
+ "image",
 ]
 
 [[package]]
@@ -422,6 +433,7 @@ dependencies = [
  "hayro",
  "hayro-syntax 0.7.2",
  "image",
+ "jpeg-encoder",
  "krilla",
 ]
 

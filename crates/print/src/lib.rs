@@ -6,6 +6,7 @@
 
 pub mod canvas;
 pub mod output;
+pub mod picture;
 mod raster;
 mod sheet;
 mod source;

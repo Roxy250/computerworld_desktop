@@ -4,8 +4,6 @@
 mod compress;
 mod convert;
 mod export;
-mod jpeg;
-mod load;
 mod options;
 mod run;
 mod screen;

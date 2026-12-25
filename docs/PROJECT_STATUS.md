@@ -16,7 +16,10 @@
 **Stage 3 (photos): passport photos built, waiting for the owner's check.** Frame each photo (drag,
 zoom, rotate, head guide), four layouts from the batch maker, gap, cut marks, copies per person, print
 or Save PDF. Not yet tried: 4x6 paper on the real printer (side margin is narrow, may need borderless).
-Next: photo slicer, photo sheets, form photo resizer.
+Next: photo slicer, photo sheets.
+Form photo, signature and thumb print resizer: built (`crates/tools/forms`), not yet tried on real
+phone pictures. Size presets are only starting values. A file below the minimum KB is padded with a
+comment block, which leaves the picture unchanged.
 
 **Stage 4 (PDF tools and Media): built, waiting for the owner's check.**
 - PDF tools: Compress, Convert images, Images to PDF, PDF to JPG / Flatten (`crates/tools/converter`).
@@ -26,7 +29,7 @@ Next: photo slicer, photo sheets, form photo resizer.
 - Not yet tried on Windows by hand: dialogs, printing, downloads, the hidden console window, Cancel.
 - Known: closing the app during a media job can leave the program running and a `part-` file behind.
 - Not done: HEIC/AVIF input, password-protected PDFs in these tools.
-- Ideas, not approved: form photo and signature resizer, PDF merge/split/reorder, remove a known PDF
+- Ideas, not approved: PDF merge/split/reorder, remove a known PDF
   password, scan cleanup.
 
 Source scripts are kept privately in the Claude Project.

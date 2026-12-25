@@ -7,8 +7,8 @@ use cw_core::{AppError, Result};
 use cw_print::{Area, Picture, Sheet};
 use image::{DynamicImage, ImageFormat};
 
-use crate::jpeg::encode;
-use crate::load::{load, on_white, shape};
+use cw_print::picture::encode;
+use cw_print::picture::{load, on_white, shape};
 
 const MM: f32 = 72.0 / 25.4;
 const MARGIN: f32 = 10.0 * MM;

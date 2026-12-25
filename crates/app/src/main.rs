@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use cw_converter::ConverterScreen;
 use cw_core::{Page, Settings, ThemeChoice, data_dir, logging};
+use cw_forms::FormsScreen;
 use cw_idcards::IdCardsScreen;
 use cw_media::MediaScreen;
 use cw_photos::PassportScreen;
@@ -52,6 +53,9 @@ struct App {
     gallery: GalleryState,
     id_cards: IdCardsScreen,
     passport: PassportScreen,
+    forms: FormsScreen,
+    /// Which tool the Photos page shows.
+    form_tab: bool,
     converter: ConverterScreen,
     media: MediaScreen,
 }
@@ -65,6 +69,8 @@ impl App {
             gallery: GalleryState::default(),
             id_cards: IdCardsScreen::default(),
             passport: PassportScreen::default(),
+            forms: FormsScreen::default(),
+            form_tab: false,
             converter: ConverterScreen::default(),
             media: MediaScreen::default(),
         }
@@ -179,7 +185,16 @@ impl App {
             Page::Media => self.media.show(ui, &self.settings.tools_folder),
             Page::IdCards => self.id_cards.show(ui, self.settings.keep_prints_days),
             Page::Photos => {
-                self.passport.show(ui, self.settings.keep_prints_days);
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut self.form_tab, false, "Passport photos");
+                    ui.selectable_value(&mut self.form_tab, true, "Form photo and signature");
+                });
+                ui.separator();
+                if self.form_tab {
+                    self.forms.show(ui);
+                } else {
+                    self.passport.show(ui, self.settings.keep_prints_days);
+                }
                 ui.separator();
                 for tool in tools_for_page(Page::Photos).into_iter().flatten() {
                     ui.label(format!("{tool}: coming soon"));

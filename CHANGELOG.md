@@ -16,3 +16,5 @@
   (with printing), PDF to JPG and flat PDF. Originals are never changed.
 - Media page: download a video's sound as MP3, cut and join audio, split and join video
   (needs `ffmpeg` and `yt-dlp` on the PC; folder can be set in Settings).
+- Photos: form photo, signature and thumb print resizer. Sets exact pixels and a KB range, turns
+  paper pure white for signatures and thumb prints.

@@ -7,9 +7,9 @@ use image::codecs::png::PngEncoder;
 use image::imageops::FilterType;
 use image::{DynamicImage, ImageEncoder, ImageFormat};
 
-use crate::jpeg::encode;
-use crate::load::{load, on_white};
 use crate::{Output, size_text};
+use cw_print::picture::encode;
+use cw_print::picture::{load, on_white};
 
 const QUALITY: u8 = 95;
 

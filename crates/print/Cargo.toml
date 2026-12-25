@@ -11,6 +11,7 @@ cw-winprint.workspace = true
 hayro.workspace = true
 hayro-syntax.workspace = true
 image.workspace = true
+jpeg-encoder.workspace = true
 krilla.workspace = true
 
 [lints]

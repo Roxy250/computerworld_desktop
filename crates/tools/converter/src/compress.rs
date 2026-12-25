@@ -5,9 +5,9 @@ use cw_core::{AppError, Result};
 use cw_print::{Area, Picture, RasterPdf, RgbImage, Sheet};
 use image::imageops::{FilterType, resize};
 
-use crate::jpeg::{encode, is_grey};
-use crate::load::{load, on_white};
 use crate::{Output, size_text};
+use cw_print::picture::{encode, is_grey};
+use cw_print::picture::{load, on_white};
 
 /// Below this a picture looks blocky, so shrink it instead.
 const GOOD_QUALITY: u8 = 45;

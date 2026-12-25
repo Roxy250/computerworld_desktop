@@ -4,8 +4,8 @@ use cw_core::jobs::JobContext;
 use cw_core::{AppError, Result};
 use cw_print::RasterPdf;
 
-use crate::jpeg::{encode, is_grey};
 use crate::{Output, compress, size_text};
+use cw_print::picture::{encode, is_grey};
 
 const PHOTO_QUALITY: u8 = 92;
 const FLAT_QUALITY: u8 = 90;
