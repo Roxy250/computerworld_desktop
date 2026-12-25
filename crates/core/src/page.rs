@@ -6,6 +6,7 @@ pub enum Page {
     IdCards,
     Photos,
     Pdf,
+    Media,
     Qr,
     Documents,
     PriceList,
@@ -17,10 +18,11 @@ pub enum Page {
 
 impl Page {
     /// Sidebar order.
-    pub const ALL: [Page; 10] = [
+    pub const ALL: [Page; 11] = [
         Page::IdCards,
         Page::Photos,
         Page::Pdf,
+        Page::Media,
         Page::Qr,
         Page::Documents,
         Page::PriceList,
@@ -35,6 +37,7 @@ impl Page {
             Page::IdCards => "ID cards",
             Page::Photos => "Photos",
             Page::Pdf => "PDF tools",
+            Page::Media => "Media",
             Page::Qr => "QR codes",
             Page::Documents => "Documents",
             Page::PriceList => "Price list",

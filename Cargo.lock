@@ -270,8 +270,10 @@ checksum = "3d7b894f5411737b7867f4827955924d7c254fc9f4d91a6aad6b097804b1018b"
 name = "computerworld"
 version = "0.1.0"
 dependencies = [
+ "cw-converter",
  "cw-core",
  "cw-idcards",
+ "cw-media",
  "cw-photos",
  "cw-ui",
  "eframe",
@@ -354,6 +356,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
+name = "cw-converter"
+version = "0.1.0"
+dependencies = [
+ "cw-core",
+ "cw-print",
+ "cw-ui",
+ "cw-winprint",
+ "egui",
+ "image",
+ "jpeg-encoder",
+]
+
+[[package]]
 name = "cw-core"
 version = "0.1.0"
 dependencies = [
@@ -373,6 +388,15 @@ dependencies = [
  "egui",
  "image",
  "rfd",
+]
+
+[[package]]
+name = "cw-media"
+version = "0.1.0"
+dependencies = [
+ "cw-core",
+ "cw-ui",
+ "egui",
 ]
 
 [[package]]
@@ -407,6 +431,7 @@ version = "0.1.0"
 dependencies = [
  "cw-core",
  "egui",
+ "rfd",
 ]
 
 [[package]]
@@ -1140,6 +1165,8 @@ checksum = "85ab80394333c02fe689eaf900ab500fbd0c2213da414687ebf995a65d5a6104"
 dependencies = [
  "bytemuck",
  "byteorder-lite",
+ "color_quant",
+ "gif",
  "image-webp",
  "moxcms",
  "num-traits",
@@ -1256,6 +1283,12 @@ dependencies = [
  "getrandom",
  "libc",
 ]
+
+[[package]]
+name = "jpeg-encoder"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0370574b86f7eca156b9f298392b5e69a23f8c86f3f865add60bbc2e79467a6"
 
 [[package]]
 name = "js-sys"

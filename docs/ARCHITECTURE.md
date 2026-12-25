@@ -2,8 +2,8 @@
 
 | Crate | Holds | May depend on |
 |---|---|---|
-| `crates/core` (`cw-core`) | errors, settings, logging, jobs, page list | no UI crates |
-| `crates/ui` (`cw-ui`) | tokens, theme, shared widgets | core, egui |
+| `crates/core` (`cw-core`) | errors, settings, logging, jobs, page list, safe file writing | no UI crates |
+| `crates/ui` (`cw-ui`) | tokens, theme, shared widgets, file dialogs | core, egui |
 | `crates/app` (`computerworld`) | window, sidebar, screens | core, ui, eframe |
 
 | `crates/print` (`cw-print`) | open (password) PDFs, vector sheets, page rendering, picture sheets | core, krilla, hayro, image |
@@ -23,6 +23,9 @@ crate allowed to use `unsafe`. Tools never depend on each other. `cw-print` take
 - Page rendering: hayro (replaces the Python tools' Poppler). Pictures: image.
 - Cards are drawn directly at 600 DPI and placed losslessly; do not add resize or JPEG steps.
 - When porting a Python tool, check whether there is a better approach and tell the owner.
+- Tools never overwrite a customer's original; several results go into a folder under new names.
+- JPEGs are written with `jpeg-encoder` (4:2:0, smaller files than `image` makes).
+- Media work is done by `ffmpeg` and `yt-dlp` as child processes, only while a job runs.
 - Later: rusqlite.
 - `cw-print` also holds what every tool shares after building a sheet: previews, printing (centred,
   turned to suit the paper) and kept sheets.

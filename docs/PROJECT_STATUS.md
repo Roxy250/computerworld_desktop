@@ -18,5 +18,16 @@ zoom, rotate, head guide), four layouts from the batch maker, gap, cut marks, co
 or Save PDF. Not yet tried: 4x6 paper on the real printer (side margin is narrow, may need borderless).
 Next: photo slicer, photo sheets, form photo resizer.
 
+**Stage 4 (PDF tools and Media): built, waiting for the owner's check.**
+- PDF tools: Compress, Convert images, Images to PDF, PDF to JPG / Flatten (`crates/tools/converter`).
+  Compressed and flat PDFs are pictures of the pages, so their text cannot be selected.
+- Media: Download audio, audio cut and join, video split and join (`crates/tools/media`). Uses
+  `ffmpeg`, `ffprobe`, `yt-dlp` and optionally Deno from the Settings folder, beside the app, or PATH.
+- Not yet tried on Windows by hand: dialogs, printing, downloads, the hidden console window, Cancel.
+- Known: closing the app during a media job can leave the program running and a `part-` file behind.
+- Not done: HEIC/AVIF input, password-protected PDFs in these tools.
+- Ideas, not approved: form photo and signature resizer, PDF merge/split/reorder, remove a known PDF
+  password, scan cleanup.
+
 Source scripts are kept privately in the Claude Project.
 Not checked yet: startup time and RAM on the shop PC.

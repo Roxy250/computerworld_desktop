@@ -12,3 +12,7 @@
 - ID cards are drawn directly at 600 DPI (sharper, smaller files) and can be previewed before printing.
 - Passport photos: frame each photo with a head guide, four paper layouts, copies per person, direct printing.
 - Printing centres the page on the paper and turns it if the paper is the other way round.
+- PDF tools: compress PDFs and images to a size limit, convert images to JPG or PNG, images to PDF
+  (with printing), PDF to JPG and flat PDF. Originals are never changed.
+- Media page: download a video's sound as MP3, cut and join audio, split and join video
+  (needs `ffmpeg` and `yt-dlp` on the PC; folder can be set in Settings).

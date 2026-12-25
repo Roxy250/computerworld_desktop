@@ -55,13 +55,33 @@ impl Picture {
         }
         Self(Image::from_rgba8(rgba, picture.width(), picture.height()))
     }
+
+    /// A PNG file, stored without loss and unpacked only when the PDF is built.
+    pub fn png(data: Vec<u8>) -> Result<Self> {
+        Image::from_png(data.into(), true)
+            .map(Self)
+            .map_err(|_| invalid("A picture could not be read; it may be damaged"))
+    }
+
+    /// A JPEG file stored as it is, so it is not compressed a second time.
+    /// Any camera rotation note inside it is ignored.
+    pub fn jpeg(data: Vec<u8>) -> Result<Self> {
+        Image::from_jpeg(data.into(), true)
+            .map(Self)
+            .map_err(|_| invalid("A picture could not be read; it may be damaged"))
+    }
 }
 
-/// A new PDF with pages of one size.
+struct Page {
+    size: (f32, f32),
+    items: Vec<Item>,
+}
+
+/// A new PDF. Pages are the sheet's size unless given their own.
 pub struct Sheet {
     width: f32,
     height: f32,
-    pages: Vec<Vec<Item>>,
+    pages: Vec<Page>,
 }
 
 impl Sheet {
@@ -79,12 +99,20 @@ impl Sheet {
 
     /// Later drawing goes on this page.
     pub fn new_page(&mut self) {
-        self.pages.push(Vec::new());
+        self.new_page_sized(self.width, self.height);
+    }
+
+    /// A new page with its own size in points.
+    pub fn new_page_sized(&mut self, width: f32, height: f32) {
+        self.pages.push(Page {
+            size: (width, height),
+            items: Vec::new(),
+        });
     }
 
     fn push(&mut self, item: Item) {
         if let Some(page) = self.pages.last_mut() {
-            page.push(item);
+            page.items.push(item);
         }
     }
 
@@ -140,14 +168,14 @@ impl Sheet {
 
     /// The finished PDF file.
     pub fn finish(self) -> Result<Vec<u8>> {
-        let settings = PageSettings::from_wh(self.width, self.height)
-            .ok_or_else(|| invalid("The page size is not valid"))?;
         let mut doc = Document::new();
-        for items in &self.pages {
-            let mut page = doc.start_page_with(settings.clone());
+        for Page { size, items } in &self.pages {
+            let settings = PageSettings::from_wh(size.0, size.1)
+                .ok_or_else(|| invalid("The page size is not valid"))?;
+            let mut page = doc.start_page_with(settings);
             let mut surface = page.surface();
             for item in items {
-                draw(&mut surface, item, self.width)?;
+                draw(&mut surface, item, size.0)?;
             }
             surface.finish();
             page.finish();

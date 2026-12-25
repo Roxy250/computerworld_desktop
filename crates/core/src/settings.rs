@@ -29,6 +29,8 @@ pub struct Settings {
     pub bill_panel_visible: bool,
     /// Days a printed sheet is kept for reprinting. 0 keeps nothing.
     pub keep_prints_days: u16,
+    /// Folder holding ffmpeg and yt-dlp. Empty means look on PATH.
+    pub tools_folder: String,
 }
 
 impl Default for Settings {
@@ -39,6 +41,7 @@ impl Default for Settings {
             sidebar_collapsed: false,
             bill_panel_visible: true,
             keep_prints_days: 1,
+            tools_folder: String::new(),
         }
     }
 }

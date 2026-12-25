@@ -3,8 +3,10 @@
 
 use std::path::PathBuf;
 
+use cw_converter::ConverterScreen;
 use cw_core::{Page, Settings, ThemeChoice, data_dir, logging};
 use cw_idcards::IdCardsScreen;
+use cw_media::MediaScreen;
 use cw_photos::PassportScreen;
 use cw_ui::{GalleryState, theme};
 use eframe::egui;
@@ -50,6 +52,8 @@ struct App {
     gallery: GalleryState,
     id_cards: IdCardsScreen,
     passport: PassportScreen,
+    converter: ConverterScreen,
+    media: MediaScreen,
 }
 
 impl App {
@@ -61,6 +65,8 @@ impl App {
             gallery: GalleryState::default(),
             id_cards: IdCardsScreen::default(),
             passport: PassportScreen::default(),
+            converter: ConverterScreen::default(),
+            media: MediaScreen::default(),
         }
     }
 
@@ -169,6 +175,8 @@ impl App {
     fn show_page(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().show(ui, |ui| match self.page {
             Page::Settings => self.show_settings(ui),
+            Page::Pdf => self.converter.show(ui),
+            Page::Media => self.media.show(ui, &self.settings.tools_folder),
             Page::IdCards => self.id_cards.show(ui, self.settings.keep_prints_days),
             Page::Photos => {
                 self.passport.show(ui, self.settings.keep_prints_days);
@@ -212,8 +220,29 @@ impl App {
         ui.label("These sheets hold customers' ID details, so shorter is safer.");
     }
 
+    fn show_media_settings(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Media programs");
+        ui.horizontal(|ui| {
+            ui.label("Folder with ffmpeg and yt-dlp");
+            if ui.button("Choose").clicked()
+                && let Some(folder) = cw_ui::files::pick_folder()
+            {
+                self.settings.tools_folder = folder.to_string_lossy().into_owned();
+            }
+            if !self.settings.tools_folder.is_empty() && ui.button("Clear").clicked() {
+                self.settings.tools_folder.clear();
+            }
+        });
+        if self.settings.tools_folder.is_empty() {
+            ui.label("Not chosen: the app looks beside itself and on PATH.");
+        } else {
+            ui.label(&self.settings.tools_folder);
+        }
+    }
+
     fn show_settings(&mut self, ui: &mut egui::Ui) {
         self.show_print_settings(ui);
+        self.show_media_settings(ui);
         ui.heading("Appearance");
 
         ui.horizontal(|ui| {
@@ -282,6 +311,7 @@ fn short_page_label(page: Page) -> &'static str {
         Page::IdCards => "ID",
         Page::Photos => "PH",
         Page::Pdf => "PD",
+        Page::Media => "ME",
         Page::Qr => "QR",
         Page::Documents => "DO",
         Page::PriceList => "PL",
@@ -318,19 +348,15 @@ fn tools_for_page(page: Page) -> Option<&'static [&'static str]> {
             "Polaroid",
             "Stickers",
         ]),
-        Page::Pdf => Some(&[
-            "PDF compressor",
-            "Image compressor",
-            "Image converter",
-            "Image to PDF",
-            "Flatten PDF",
-            "PDF to JPG",
-        ]),
         Page::Qr => Some(&["Link", "WhatsApp", "Contact card", "Map", "Artistic"]),
         Page::Documents => Some(&["Family tree", "Resume"]),
-        Page::PriceList | Page::Customers | Page::Applications | Page::Summary | Page::Settings => {
-            None
-        }
+        Page::Pdf
+        | Page::Media
+        | Page::PriceList
+        | Page::Customers
+        | Page::Applications
+        | Page::Summary
+        | Page::Settings => None,
     }
 }
 
@@ -343,7 +369,6 @@ mod tests {
     fn tool_pages_have_the_expected_number_of_entries() {
         assert_eq!(tools_for_page(Page::IdCards).map_or(0, <[_]>::len), 5);
         assert_eq!(tools_for_page(Page::Photos).map_or(0, <[_]>::len), 5);
-        assert_eq!(tools_for_page(Page::Pdf).map_or(0, <[_]>::len), 6);
         assert_eq!(tools_for_page(Page::Qr).map_or(0, <[_]>::len), 5);
         assert_eq!(tools_for_page(Page::Documents).map_or(0, <[_]>::len), 2);
     }

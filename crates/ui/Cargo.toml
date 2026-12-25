@@ -8,5 +8,8 @@ publish.workspace = true
 cw-core.workspace = true
 egui.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+rfd.workspace = true
+
 [lints]
 workspace = true

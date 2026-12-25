@@ -1,5 +1,6 @@
 //! Shared look and widgets. Screens use these instead of their own colours.
 
+pub mod files;
 mod gallery;
 pub mod theme;
 pub mod tokens;

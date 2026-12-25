@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/ui", "crates/print", "crates/winprint", "crates/tools/idcards", "crates/tools/photos", "crates/app"]
+members = ["crates/core", "crates/ui", "crates/print", "crates/winprint", "crates/tools/idcards", "crates/tools/photos", "crates/tools/converter", "crates/tools/media", "crates/app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -15,6 +15,8 @@ cw-print = { path = "crates/print" }
 cw-idcards = { path = "crates/tools/idcards" }
 cw-winprint = { path = "crates/winprint" }
 cw-photos = { path = "crates/tools/photos" }
+cw-converter = { path = "crates/tools/converter" }
+cw-media = { path = "crates/tools/media" }
 egui = "=0.38.1"
 eframe = { version = "=0.38.1", default-features = false, features = ["default_fonts", "glow"] }
 serde = { version = "1", features = ["derive"] }
@@ -24,7 +26,9 @@ hayro-syntax = "=0.7.2"
 krilla = { version = "=0.8.2", default-features = false, features = ["pdf", "raster-images"] }
 # Page rendering and image work for the card and photo tools.
 hayro = "=0.10.0"
-image = { version = "0.25", default-features = false, features = ["bmp", "jpeg", "png", "tiff", "webp"] }
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
+# JPEG writing with 4:2:0 colour, for smaller files than `image` can make.
+jpeg-encoder = "0.7"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # Windows file dialogs.
 rfd = "=0.18.0"
