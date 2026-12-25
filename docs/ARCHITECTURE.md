@@ -20,6 +20,8 @@ crate allowed to use `unsafe`. Tools never depend on each other. `cw-print` take
 - Settings: TOML in `%APPDATA%\ComputerWorld`.
 - PDF: krilla (write) with its hayro reader; pure Rust, no DLL. lopdf was tried and dropped: it cannot
   open files that store the encryption entry directly in the trailer (PyMuPDF writes these).
-- Page rendering: hayro (replaces the Python tools' Poppler). Pictures: image, jpeg-encoder.
+- Page rendering: hayro (replaces the Python tools' Poppler). Pictures: image.
+- Cards are drawn directly at 600 DPI and placed losslessly; do not add resize or JPEG steps.
+- When porting a Python tool, check whether there is a better approach and tell the owner.
 - Later: rusqlite.
 - Frozen contracts: files marked `FROZEN CONTRACT`, all public signatures in stubs, every `Cargo.toml`.

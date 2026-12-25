@@ -2,6 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
+use cw_print::RgbImage;
+
 #[derive(Debug, Clone, Default)]
 pub struct FileResult {
     pub path: PathBuf,
@@ -17,6 +19,8 @@ pub struct Report {
     /// Suggested file name.
     pub name: String,
     pub pages: usize,
+    /// Small pictures of the pages, for the preview.
+    pub previews: Vec<RgbImage>,
 }
 
 impl Report {
@@ -26,6 +30,7 @@ impl Report {
             pdf: None,
             name: String::new(),
             pages: 0,
+            previews: Vec::new(),
         }
     }
 }

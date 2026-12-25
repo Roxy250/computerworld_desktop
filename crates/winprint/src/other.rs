@@ -10,10 +10,6 @@ pub fn choose_printer() -> Result<Option<Printer>, String> {
 }
 
 impl Printer {
-    pub fn dpi(&self) -> u32 {
-        match *self {}
-    }
-
     pub fn start(self, _title: &str) -> Result<Document, String> {
         match self {}
     }

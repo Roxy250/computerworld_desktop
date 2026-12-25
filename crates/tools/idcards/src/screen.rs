@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use cw_core::jobs::{JobHandle, JobUpdate, spawn};
+use cw_print::RgbImage;
 use cw_ui::widgets::{
     Status, drop_zone, file_row, primary_button, progress_row, secondary_button, status_label,
 };
@@ -28,6 +29,7 @@ const TIDY_EVERY: Duration = Duration::from_secs(60 * 60);
 /// What to do with a sheet once it is built.
 #[derive(Clone, Copy)]
 enum Then {
+    Preview,
     Print,
     Save,
 }
@@ -47,6 +49,7 @@ pub struct IdCardsScreen {
     building: Option<(JobHandle<Report>, Then)>,
     printing: Option<JobHandle<()>>,
     progress: (usize, usize),
+    previews: Vec<egui::TextureHandle>,
     message: Option<(Status, String)>,
     tidied: Option<(Instant, u16)>,
     /// Lets background jobs ask for a repaint.
@@ -61,6 +64,12 @@ fn is_pdf(path: &Path) -> bool {
 /// Where an image chosen in the app is kept.
 fn saved_back_page() -> PathBuf {
     cw_core::data_dir().join("assets").join(BACK_PAGE_NAME)
+}
+
+fn texture(ctx: &egui::Context, picture: &RgbImage) -> egui::TextureHandle {
+    let size = [picture.width() as usize, picture.height() as usize];
+    let image = egui::ColorImage::from_rgb(size, picture.as_raw());
+    ctx.load_texture("sheet_preview", image, egui::TextureOptions::LINEAR)
 }
 
 impl IdCardsScreen {
@@ -80,6 +89,7 @@ impl IdCardsScreen {
     fn clear(&mut self) {
         self.files.clear();
         self.built = None;
+        self.previews.clear();
         self.done = false;
         self.message = None;
     }
@@ -92,6 +102,7 @@ impl IdCardsScreen {
             if !self.files.iter().any(|f| f.path == path) {
                 // The sheet no longer matches the list.
                 self.built = None;
+                self.previews.clear();
                 self.files.push(FileResult {
                     path,
                     ..FileResult::default()
@@ -133,6 +144,10 @@ impl IdCardsScreen {
         let good = report.files.iter().filter(|f| f.ok).count();
         let failed = report.files.len() - good;
         self.files = report.files;
+        self.previews = match &self.wake {
+            Some(ctx) => report.previews.iter().map(|p| texture(ctx, p)).collect(),
+            None => Vec::new(),
+        };
         let Some(data) = report.pdf else {
             self.message = Some((Status::Error, "No card could be added".to_owned()));
             return;
@@ -161,6 +176,7 @@ impl IdCardsScreen {
         let Some(built) = &self.built else { return };
         let (data, name) = (built.data.clone(), built.name.clone());
         match then {
+            Then::Preview => {}
             Then::Print => {
                 // Printing the same sheet again keeps no second copy.
                 let first = !self.done;
@@ -219,9 +235,15 @@ impl IdCardsScreen {
         self.progress = (0, files.len());
         self.message = None;
         let job = spawn(
-            move |job| match kind {
-                None => aadhaar::run(files, job),
-                Some(kind) => cards::run(kind, files, Some(saved_back_page()), job),
+            move |job| {
+                let mut report = match kind {
+                    None => aadhaar::run(files, job),
+                    Some(kind) => cards::run(kind, files, Some(saved_back_page()), job),
+                }?;
+                if let Some(data) = &report.pdf {
+                    report.previews = output::previews(data)?;
+                }
+                Ok(report)
             },
             move || {
                 if let Some(ctx) = &ctx {
@@ -273,6 +295,9 @@ impl IdCardsScreen {
         ui.horizontal(|ui| {
             if primary_button(ui, "Print").clicked() {
                 chosen = Some(Then::Print);
+            }
+            if secondary_button(ui, "Preview").clicked() {
+                chosen = Some(Then::Preview);
             }
             if secondary_button(ui, "Save PDF").clicked() {
                 chosen = Some(Then::Save);
@@ -354,6 +379,13 @@ impl IdCardsScreen {
 
         if let Some((status, text)) = &self.message {
             status_label(ui, *status, text);
+        }
+        if !self.previews.is_empty() {
+            ui.horizontal(|ui| {
+                for page in &self.previews {
+                    ui.image((page.id(), page.resolution_vec2() * 0.8));
+                }
+            });
         }
         for file in &self.files {
             let status = if file.note.is_empty() || (file.ok && file.note == "Added") {

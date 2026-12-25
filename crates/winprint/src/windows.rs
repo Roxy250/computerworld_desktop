@@ -72,11 +72,6 @@ impl Printer {
         unsafe { GetDeviceCaps(self.dc, index as i32) }
     }
 
-    /// Dots per inch across the page.
-    pub fn dpi(&self) -> u32 {
-        u32::try_from(self.caps(LOGPIXELSX)).unwrap_or(0)
-    }
-
     pub fn start(self, title: &str) -> Result<Document, String> {
         let name: Vec<u16> = title.encode_utf16().chain([0]).collect();
         // SAFETY: all zeroes is a valid DOCINFOW.

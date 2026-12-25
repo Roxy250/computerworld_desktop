@@ -9,3 +9,4 @@
 - ID cards: Ayushman, E-Shram, EPIC and Senior Citizen batches.
 - ID cards print through the Windows dialog. No input or output folders, source PDFs are never
   moved. Finished sheets are kept 1 day by default (setting) under Recent prints.
+- ID cards are drawn directly at 600 DPI (sharper, smaller files) and can be previewed before printing.

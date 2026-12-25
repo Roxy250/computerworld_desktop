@@ -1,7 +1,9 @@
 use cw_core::Result;
+use image::RgbImage;
 use krilla::Document;
 use krilla::color::luma;
 use krilla::geom::{Path, PathBuilder, Rect, Size, Transform};
+use krilla::image::Image;
 use krilla::num::NormalizedF32;
 use krilla::page::PageSettings;
 use krilla::paint::{FillRule, Stroke, StrokeDash};
@@ -27,6 +29,11 @@ enum Item {
         gray: f32,
         width: f32,
         dash: f32,
+        gap: f32,
+    },
+    Picture {
+        image: Image,
+        area: Area,
     },
 }
 
@@ -78,13 +85,24 @@ impl Sheet {
     }
 
     /// A dashed line across the whole page.
-    pub fn cut_line(&mut self, top: f32, gray: f32, width: f32, dash: f32) {
+    pub fn cut_line(&mut self, top: f32, gray: f32, width: f32, dash: f32, gap: f32) {
         self.push(Item::CutLine {
             top,
             gray,
             width,
             dash,
+            gap,
         });
+    }
+
+    /// A picture stored without loss, filling `area`.
+    pub fn picture(&mut self, picture: &RgbImage, area: Area) {
+        let mut rgba = Vec::with_capacity(picture.as_raw().len() / 3 * 4);
+        for pixel in picture.pixels() {
+            rgba.extend_from_slice(&[pixel.0[0], pixel.0[1], pixel.0[2], 255]);
+        }
+        let image = Image::from_rgba8(rgba, picture.width(), picture.height());
+        self.push(Item::Picture { image, area });
     }
 
     /// The finished PDF file.
@@ -115,15 +133,15 @@ fn rect_path(area: Area) -> Result<Path> {
         .ok_or_else(|| invalid("A layout size is not valid"))
 }
 
-fn outline(gray: f32, width: f32, dash: Option<f32>) -> Stroke {
+fn outline(gray: f32, width: f32, dash: Option<(f32, f32)>) -> Stroke {
     // `gray` is 0.0 (black) to 1.0 (white).
     let level = (gray.clamp(0.0, 1.0) * 255.0).round() as u8;
     Stroke {
         paint: luma::Color::new(level).into(),
         width,
         opacity: NormalizedF32::ONE,
-        dash: dash.map(|d| StrokeDash {
-            array: vec![d, d],
+        dash: dash.map(|(on, off)| StrokeDash {
+            array: vec![on, off],
             offset: 0.0,
         }),
         ..Stroke::default()
@@ -161,15 +179,23 @@ fn draw(surface: &mut Surface<'_>, item: &Item, page_width: f32) -> Result<()> {
             gray,
             width,
             dash,
+            gap,
         } => {
             let mut path = PathBuilder::new();
             path.move_to(0.0, *top);
             path.line_to(page_width, *top);
             if let Some(path) = path.finish() {
                 surface.set_fill(None);
-                surface.set_stroke(Some(outline(*gray, *width, Some(*dash))));
+                surface.set_stroke(Some(outline(*gray, *width, Some((*dash, *gap)))));
                 surface.draw_path(&path);
             }
+        }
+        Item::Picture { image, area } => {
+            let size = Size::from_wh(area.width, area.height)
+                .ok_or_else(|| invalid("A layout size is not valid"))?;
+            surface.push_transform(&Transform::from_translate(area.left, area.top));
+            surface.draw_image(image.clone(), size);
+            surface.pop();
         }
     }
     Ok(())

@@ -5,16 +5,24 @@ use std::sync::Arc;
 
 use cw_core::jobs::JobContext;
 use cw_core::{AppError, Result};
-use cw_print::RasterPdf;
+use cw_print::{RasterPdf, RgbImage};
 use cw_winprint::Printer;
 
-/// Sharper than this gains nothing and needs much more memory.
-const MAX_DPI: u32 = 600;
+/// Card pictures are stored at this resolution, so they print pixel for pixel;
+/// the printer driver does any scaling.
+const DPI: f32 = 600.0;
+
+/// Small pictures of the first pages.
+pub fn previews(data: &[u8]) -> Result<Vec<RgbImage>> {
+    let pdf = RasterPdf::open(data.to_vec())?;
+    (0..pdf.page_count().min(3))
+        .map(|index| pdf.page_at_dpi(index, 50.0))
+        .collect()
+}
 
 /// Sends every page to the printer at actual size.
 pub fn print(data: &Arc<Vec<u8>>, printer: Printer, job: &JobContext) -> Result<()> {
     let pdf = RasterPdf::open(data.as_ref().clone())?;
-    let dpi = printer.dpi().clamp(150, MAX_DPI);
     let pages = pdf.page_count();
     let mut document = printer
         .start("Computer World ID cards")
@@ -24,7 +32,7 @@ pub fn print(data: &Arc<Vec<u8>>, printer: Printer, job: &JobContext) -> Result<
             return Err(AppError::Cancelled);
         }
         let (width, height) = pdf.page_points(index)?;
-        let picture = pdf.page_at_dpi(index, dpi as f32)?;
+        let picture = pdf.page_at_dpi(index, DPI)?;
         document
             .page(
                 picture.as_raw(),

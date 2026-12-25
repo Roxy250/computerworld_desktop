@@ -2,10 +2,14 @@
 
 use cw_core::Result;
 use hayro::hayro_interpret::InterpreterSettings;
+use hayro::hayro_interpret::util::TransformExt;
+use hayro::kurbo::Affine;
 use hayro::vello_cpu::color::palette::css::WHITE;
-use hayro::{PixmapSettings, RenderCache, RenderSettings, hayro_syntax::Pdf, render};
+use hayro::vello_cpu::{Pixmap, RasterizerSettings, RenderContext, Resources, TargetInit};
+use hayro::{PixmapSettings, RenderCache, RenderSettings, hayro_syntax::Pdf, render, render_into};
 use image::RgbImage;
 
+use crate::Area;
 use crate::source::invalid;
 
 /// Largest side of a rendered page, in pixels.
@@ -65,6 +69,49 @@ impl RasterPdf {
             .ok_or_else(|| invalid("This PDF has no pages"))
     }
 
+    /// Draws just `area` of the first page, stretched to `width` by `height`
+    /// pixels, straight from the PDF.
+    pub fn region(&self, area: Area, width: u32, height: u32) -> Result<RgbImage> {
+        let size = |v: u32| u16::try_from(v).ok().filter(|&v| v > 0);
+        let (Some(w), Some(h)) = (size(width), size(height)) else {
+            return Err(invalid("A card size is not valid"));
+        };
+        if !(area.width > 0.0 && area.height > 0.0) {
+            return Err(invalid("The card area is empty"));
+        }
+        let page = self
+            .pdf
+            .pages()
+            .first()
+            .ok_or_else(|| invalid("This PDF has no pages"))?;
+        let transform = Affine::scale_non_uniform(
+            f64::from(width) / f64::from(area.width),
+            f64::from(height) / f64::from(area.height),
+        ) * Affine::translate((f64::from(-area.left), f64::from(-area.top)))
+            * page.initial_transform(true).to_kurbo();
+
+        let mut context = RenderContext::new(w, h);
+        render_into(
+            page,
+            &RenderCache::new(),
+            &InterpreterSettings::default(),
+            &RenderSettings::default(),
+            &mut context,
+            transform,
+        );
+        context.flush();
+        let mut pixmap = Pixmap::new(w, h);
+        context.render_with(
+            &mut pixmap,
+            &mut Resources::default(),
+            RasterizerSettings {
+                target_init: TargetInit::Clear(WHITE),
+                ..Default::default()
+            },
+        );
+        Ok(rgb(&pixmap, width, height))
+    }
+
     fn draw(
         &self,
         index: usize,
@@ -93,16 +140,20 @@ impl RasterPdf {
             },
         );
 
-        // Partial last pixels stay white.
-        let mut out = RgbImage::from_pixel(width as u32, height as u32, image::Rgb([255; 3]));
-        let row = usize::from(pixmap.width());
-        for (y, line) in pixmap.data().chunks(row.max(1)).enumerate() {
-            for (x, pixel) in line.iter().enumerate() {
-                if (x as u32) < out.width() && (y as u32) < out.height() {
-                    out.put_pixel(x as u32, y as u32, image::Rgb([pixel.r, pixel.g, pixel.b]));
-                }
+        Ok(rgb(&pixmap, width as u32, height as u32))
+    }
+}
+
+/// Partial last pixels stay white.
+fn rgb(pixmap: &Pixmap, width: u32, height: u32) -> RgbImage {
+    let mut out = RgbImage::from_pixel(width, height, image::Rgb([255; 3]));
+    let row = usize::from(pixmap.width());
+    for (y, line) in pixmap.data().chunks(row.max(1)).enumerate() {
+        for (x, pixel) in line.iter().enumerate() {
+            if (x as u32) < width && (y as u32) < height {
+                out.put_pixel(x as u32, y as u32, image::Rgb([pixel.r, pixel.g, pixel.b]));
             }
         }
-        Ok(out)
     }
+    out
 }

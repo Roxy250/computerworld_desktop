@@ -1,19 +1,17 @@
-//! Ayushman, E-Shram, EPIC and Senior Citizen. Like the Python tools, these
-//! cut the cards out of a 300 DPI picture of the page and lay out five a sheet.
-//! All sizes are pixels on that sheet.
+//! Ayushman, E-Shram, EPIC and Senior Citizen: each card side is drawn once
+//! from the PDF at 600 DPI and placed five a sheet. Layout sizes are in 300
+//! DPI pixels, as in the Python tools.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use cw_core::jobs::JobContext;
 use cw_core::{AppError, Result};
-use cw_print::canvas::{
-    blank, crop, dashed_line, expand, jpeg, jpeg_pages_to_pdf, pad, paste, resize,
-};
-use cw_print::{RasterPdf, RgbImage};
+use cw_print::canvas::{blank, expand, paste, resize};
+use cw_print::{Area, RasterPdf, RgbImage, Sheet};
 
 use crate::batch::{FileResult, Report, file_name};
-use crate::detect::{color_blocks, content_bounds};
+use crate::detect::{Bounds, color_blocks, content_bounds};
 
 const A4: (u32, u32) = (2480, 3508);
 const CARD: (u32, u32) = (1011, 638);
@@ -39,8 +37,6 @@ struct Layout {
     line_below: u32,
     /// Lines above and below every sheet's cards, not only between them.
     framed: bool,
-    quality: u8,
-    full_color: bool,
 }
 
 impl Kind {
@@ -51,19 +47,12 @@ impl Kind {
             Self::Epic => (10, 10, 59, 5, true),
             Self::Senior => (10, 10, 134, 5, true),
         };
-        let (quality, full_color) = if self == Self::Epic {
-            (100, true)
-        } else {
-            (75, false)
-        };
         Layout {
             fold_gap,
             row_gap,
             top,
             line_below,
             framed,
-            quality,
-            full_color,
         }
     }
 
@@ -95,21 +84,52 @@ fn invalid(message: &str) -> AppError {
     AppError::InvalidInput(message.to_owned())
 }
 
-fn cut(page: &RgbImage, (left, top, right, bottom): (u32, u32, u32, u32)) -> RgbImage {
-    crop(page, left, top, right, bottom)
+/// Card pictures are drawn at 600 DPI, twice the layout units.
+const DRAWN: (u32, u32) = (CARD.0 * 2, CARD.1 * 2);
+
+/// Layout units (300 DPI pixels) to points.
+fn pt(v: u32) -> f32 {
+    v as f32 * 0.24
 }
 
-/// Front and back, each card-sized, without borders.
+/// The area between these edges, given in pixels of which there are `x` and
+/// `y` points each.
+fn area((left, top, right, bottom): Bounds, x: f32, y: f32) -> Area {
+    Area {
+        left: left as f32 * x,
+        top: top as f32 * y,
+        width: right.saturating_sub(left) as f32 * x,
+        height: bottom.saturating_sub(top) as f32 * y,
+    }
+}
+
+/// Draws the box without stretching it and fills the rest of the card.
+fn fitted(pdf: &RasterPdf, bounds: Bounds, x: f32, y: f32, color: [u8; 3]) -> Result<RgbImage> {
+    let (w, h) = DRAWN;
+    let ratio = bounds.2.saturating_sub(bounds.0) as f32 / bounds.3.saturating_sub(bounds.1) as f32;
+    let (new_w, new_h) = if ratio > w as f32 / h as f32 {
+        (w, ((w as f32 / ratio).round() as u32).clamp(1, h))
+    } else {
+        (((h as f32 * ratio).round() as u32).clamp(1, w), h)
+    };
+    let mut card = blank(w, h, color);
+    let drawn = pdf.region(area(bounds, x, y), new_w, new_h)?;
+    paste(&mut card, &drawn, (w - new_w) / 2, (h - new_h) / 2);
+    Ok(card)
+}
+
+/// Front and back, each card-sized, without borders, drawn straight from the
+/// PDF.
 fn extract(kind: Kind, pdf: &RasterPdf, back_page: Option<&Path>) -> Result<(RgbImage, RgbImage)> {
-    let (w, h) = CARD;
-    let stretch = |picture: RgbImage| resize(&picture, w, h);
+    let (w, h) = DRAWN;
+    // Crop boxes were measured on 300 DPI pages.
+    let stretched = |bounds: Bounds| pdf.region(area(bounds, 0.24, 0.24), w, h);
     Ok(match kind {
         Kind::Ayushman => {
-            let page = pdf.first_page_at_dpi(300.0)?;
             if pdf.page_count() == 1 {
                 (
-                    stretch(cut(&page, (437, 395, 1712, 1037))),
-                    stretch(cut(&page, (1858, 398, 3124, 1035))),
+                    stretched((437, 395, 1712, 1037))?,
+                    stretched((1858, 398, 3124, 1035))?,
                 )
             } else {
                 let path = back_page
@@ -117,8 +137,8 @@ fn extract(kind: Kind, pdf: &RasterPdf, back_page: Option<&Path>) -> Result<(Rgb
                 let back = image::open(path)
                     .map_err(|_| invalid("The back page image could not be read"))?;
                 (
-                    stretch(cut(&page, (0, 104, 1274, 749))),
-                    stretch(back.to_rgb8()),
+                    stretched((0, 104, 1274, 749))?,
+                    resize(&back.to_rgb8(), w, h),
                 )
             }
         }
@@ -132,15 +152,17 @@ fn extract(kind: Kind, pdf: &RasterPdf, back_page: Option<&Path>) -> Result<(Rgb
                 return Err(invalid("No card found on the page"));
             }
             (
-                stretch(cut(&page, (left + 6, top + 6, right - 6, middle - 6))),
-                stretch(cut(&page, (left + 6, middle + 6, right - 6, bottom - 6))),
+                stretched((left + 6, top + 6, right - 6, middle - 6))?,
+                stretched((left + 6, middle + 6, right - 6, bottom - 6))?,
             )
         }
         Kind::Epic => {
-            let page = pdf.first_page_sized(A4.0, A4.1)?;
+            // These boxes were measured with the page stretched to A4.
+            let (page_w, page_h) = pdf.page_points(0)?;
+            let (x, y) = (page_w / A4.0 as f32, page_h / A4.1 as f32);
             (
-                pad(&cut(&page, (135, 396, 1155, 1037)), w, h, WHITE),
-                pad(&cut(&page, (1363, 396, 2383, 1037)), w, h, WHITE),
+                fitted(pdf, (135, 396, 1155, 1037), x, y, WHITE)?,
+                fitted(pdf, (1363, 396, 2383, 1037), x, y, WHITE)?,
             )
         }
         Kind::Senior => {
@@ -153,35 +175,46 @@ fn extract(kind: Kind, pdf: &RasterPdf, back_page: Option<&Path>) -> Result<(Rgb
                 return Err(invalid("Could not find both yellow card areas"));
             };
             (
-                pad(&cut(&page, front), w, h, SENIOR_YELLOW),
-                pad(&cut(&page, back), w, h, SENIOR_YELLOW),
+                fitted(pdf, front, 0.24, 0.24, SENIOR_YELLOW)?,
+                fitted(pdf, back, 0.24, 0.24, SENIOR_YELLOW)?,
             )
         }
     })
 }
 
-fn sheet(layout: &Layout, cards: &[(RgbImage, RgbImage)]) -> RgbImage {
-    let mut page = blank(A4.0, A4.1, WHITE);
+fn lay_out(sheet: &mut Sheet, layout: &Layout, cards: &[(RgbImage, RgbImage)]) {
+    // Card plus a one-unit border on each side.
     let (width, height) = (CARD.0 + 2, CARD.1 + 2);
     let left = (A4.0 - (width * 2 + layout.fold_gap)) / 2;
-    let mut y = layout.top;
-    if layout.framed {
-        dashed_line(&mut page, y - layout.row_gap / 2, GRAY);
-    }
-    for (index, (front, back)) in cards.iter().enumerate() {
-        paste(&mut page, &expand(front, 1, GRAY), left, y);
-        paste(
-            &mut page,
-            &expand(back, 1, GRAY),
-            left + width + layout.fold_gap,
-            y,
-        );
-        if layout.framed || index + 1 < cards.len() {
-            dashed_line(&mut page, y + height + layout.line_below, GRAY);
+    // Dashes of 11 units every 20, on one unit row.
+    let line = |sheet: &mut Sheet, y: u32| {
+        sheet.cut_line(pt(y) + 0.12, 0.5, 0.24, pt(11), pt(9));
+    };
+
+    for chunk in cards.chunks(PER_PAGE) {
+        sheet.new_page();
+        let mut y = layout.top;
+        if layout.framed {
+            line(sheet, y - layout.row_gap / 2);
         }
-        y += height + layout.row_gap;
+        for (index, (front, back)) in chunk.iter().enumerate() {
+            for (picture, x) in [(front, left), (back, left + width + layout.fold_gap)] {
+                sheet.picture(
+                    &expand(picture, 2, GRAY),
+                    Area {
+                        left: pt(x),
+                        top: pt(y),
+                        width: pt(width),
+                        height: pt(height),
+                    },
+                );
+            }
+            if layout.framed || index + 1 < chunk.len() {
+                line(sheet, y + height + layout.line_below);
+            }
+            y += height + layout.row_gap;
+        }
     }
-    page
 }
 
 /// Builds the A4 file. A file that fails is reported. The source files are only
@@ -201,8 +234,7 @@ pub fn run(
     let layout = kind.layout();
     let total = files.len();
     let mut results = Vec::new();
-    let mut waiting = Vec::new();
-    let mut pages = Vec::new();
+    let mut cards = Vec::new();
     for (done, path) in files.into_iter().enumerate() {
         if job.is_cancelled() {
             return Err(AppError::Cancelled);
@@ -213,42 +245,28 @@ pub fn run(
             .and_then(|pdf| extract(kind, &pdf, back_page.as_deref()));
         let (ok, note) = match card {
             Ok(card) => {
-                waiting.push(card);
+                cards.push(card);
                 (true, "Added".to_owned())
             }
             Err(e) => (false, e.to_string()),
         };
         results.push(FileResult { path, ok, note });
-        // Each full sheet is compressed at once to keep memory low.
-        if waiting.len() == PER_PAGE {
-            pages.push(jpeg(
-                &sheet(&layout, &waiting),
-                layout.quality,
-                layout.full_color,
-            )?);
-            waiting.clear();
-        }
         job.progress(done + 1, total);
     }
-    if !waiting.is_empty() {
-        pages.push(jpeg(
-            &sheet(&layout, &waiting),
-            layout.quality,
-            layout.full_color,
-        )?);
-    }
-
-    if pages.is_empty() {
+    if cards.is_empty() {
         return Ok(Report::empty(results));
     }
 
-    let count = pages.len();
+    // A4 as 2480 x 3508 units.
+    let mut sheet = Sheet::new(595.2, 841.92);
+    lay_out(&mut sheet, &layout, &cards);
+    let pages = sheet.page_count();
     Ok(Report {
         files: results,
-        // A4 at 300 DPI, as Pillow sizes it.
-        pdf: Some(jpeg_pages_to_pdf(pages, 595.2, 841.92)?),
+        pdf: Some(sheet.finish()?),
         name: kind.output_name(),
-        pages: count,
+        pages,
+        previews: Vec::new(),
     })
 }
 
@@ -257,19 +275,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sheets_match_the_python_positions() {
-        let card = || (blank(CARD.0, CARD.1, [0; 3]), blank(CARD.0, CARD.1, [0; 3]));
-        let page = sheet(&Kind::Ayushman.layout(), &[card(), card()]);
-        // Border at the top-left corner of the first card, then the card.
-        assert_eq!(page.get_pixel(224, 150).0, GRAY);
-        assert_eq!(page.get_pixel(225, 151).0, [0; 3]);
-        assert_eq!(page.get_pixel(223, 151).0, WHITE);
-        // Cut line between the two, none after the last.
-        assert_eq!(page.get_pixel(0, 791).0, GRAY);
-        assert_eq!(page.get_pixel(0, 1433).0, WHITE);
-
-        let framed = sheet(&Kind::Epic.layout(), &[card()]);
-        assert_eq!(framed.get_pixel(0, 54).0, GRAY);
-        assert_eq!(framed.get_pixel(0, 704).0, GRAY);
+    fn cards_sit_where_the_python_tool_puts_them() {
+        let card = || {
+            (
+                blank(DRAWN.0, DRAWN.1, [0; 3]),
+                blank(DRAWN.0, DRAWN.1, [0; 3]),
+            )
+        };
+        let mut sheet = Sheet::new(595.2, 841.92);
+        lay_out(&mut sheet, &Kind::Ayushman.layout(), &[card(), card()]);
+        let pdf = RasterPdf::open(sheet.finish().unwrap()).unwrap();
+        let page = pdf.first_page_sized(A4.0, A4.1).unwrap();
+        // Border, then the card inside it, then white outside.
+        let grey = |x, y| page.get_pixel(x, y).0[0];
+        assert!((100..=160).contains(&grey(224, 400)));
+        assert!(grey(230, 400) < 20);
+        assert!(grey(218, 400) > 240);
+        // A cut line between the two cards only.
+        assert!(grey(3, 791) < 200);
+        assert!(grey(3, 1433) > 240);
     }
 }

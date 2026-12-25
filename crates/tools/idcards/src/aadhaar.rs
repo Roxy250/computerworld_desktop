@@ -66,7 +66,7 @@ fn lay_out(sheet: &mut Sheet, cards: &[Source]) {
         let mut top = TOP_MARGIN;
         for (index, card) in chunk.iter().enumerate() {
             if index == 0 {
-                sheet.cut_line(top - VERTICAL_GAP / 2.0, GRAY, px(1.0), px(10.0));
+                sheet.cut_line(top - VERTICAL_GAP / 2.0, GRAY, px(1.0), px(10.0), px(10.0));
             }
             let mut x = left;
             for side in [FRONT, BACK] {
@@ -84,6 +84,7 @@ fn lay_out(sheet: &mut Sheet, cards: &[Source]) {
                 top + row_height + VERTICAL_GAP / 2.0,
                 GRAY,
                 px(1.0),
+                px(10.0),
                 px(10.0),
             );
             top += row_height + VERTICAL_GAP;
@@ -129,6 +130,7 @@ pub fn run(mut files: Vec<PathBuf>, job: &JobContext) -> Result<Report> {
         pdf: Some(sheet.finish()?),
         name: OUTPUT_NAME.to_owned(),
         pages,
+        previews: Vec::new(),
     })
 }
 
