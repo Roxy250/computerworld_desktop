@@ -13,10 +13,16 @@
 - Not done: Aadhaar PVC PNG export.
 - Known: the Aadhaar output can be larger than Python's (identical fonts are not merged across cards).
 
-**Stage 3 (photos): passport photos built, waiting for the owner's check.** Frame each photo (drag,
+**Stage 3 (photos): all tools built, waiting for the owner's check.** Frame each photo (drag,
 zoom, rotate, head guide), four layouts from the batch maker, gap, cut marks, copies per person, print
 or Save PDF. Not yet tried: 4x6 paper on the real printer (side margin is narrow, may need borderless).
-Next: photo slicer, photo sheets.
+Photo sheets and slicer (`crates/tools/sheets`): built 26 Dec, checked only with made-up pictures.
+- Photo sheets: grid (default 60 x 63.2 mm, 36 a page set), 2x3 (2:3 or wide 73 x 85 mm, optional
+  background, plain shadow), Polaroid (cut marks), stickers (5 mm page edge, rows packed tallest first).
+  The 2x3 script stretched photos; this one crops instead.
+- Slicer: finds photos and the signature under each in pure Rust (no OpenCV). Boxes can be removed or
+  drawn before saving. **Needs real scanned sheets to tune detection.**
+- Left out: the heart collage script (not in the tool list).
 Form photo, signature and thumb print resizer: built (`crates/tools/forms`), not yet tried on real
 phone pictures. Size presets are only starting values. A file below the minimum KB is padded with a
 comment block, which leaves the picture unchanged.

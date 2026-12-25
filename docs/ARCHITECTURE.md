@@ -6,7 +6,7 @@
 | `crates/ui` (`cw-ui`) | tokens, theme, shared widgets, file dialogs | core, egui |
 | `crates/app` (`computerworld`) | window, sidebar, screens | core, ui, eframe |
 
-| `crates/print` (`cw-print`) | open (password) PDFs, vector sheets, page rendering, picture sheets | core, krilla, hayro, image |
+| `crates/print` (`cw-print`) | open (password) PDFs, vector sheets, page rendering, picture sheets, picture load/whiten | core, krilla, hayro, image |
 | `crates/tools/<name>` (`cw-<name>`) | one tool group: logic plus screen | core, ui, print |
 
 `crates/winprint` (`cw-winprint`) is the Windows print dialog and printing at actual size, and the only

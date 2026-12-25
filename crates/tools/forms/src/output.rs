@@ -1,11 +1,9 @@
 //! Cutting the chosen part and saving it at the form's size.
 
 use cw_core::{AppError, Result};
-use cw_print::picture::encode;
+use cw_print::picture::{encode, trim, whiten};
 use image::imageops::{FilterType, crop_imm, overlay, resize};
 use image::{Rgb, RgbImage};
-
-use crate::clean::{trim, whiten};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {

@@ -18,3 +18,5 @@
   (needs `ffmpeg` and `yt-dlp` on the PC; folder can be set in Settings).
 - Photos: form photo, signature and thumb print resizer. Sets exact pixels and a KB range, turns
   paper pure white for signatures and thumb prints.
+- Photos: photo sheets (grid, 2x3, Polaroid, stickers) with preview, print and Save PDF.
+- Photos: slicer for scanned sheets; saves each photo and signature under a KB limit.

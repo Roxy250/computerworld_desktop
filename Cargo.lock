@@ -276,6 +276,7 @@ dependencies = [
  "cw-idcards",
  "cw-media",
  "cw-photos",
+ "cw-sheets",
  "cw-ui",
  "eframe",
 ]
@@ -435,6 +436,18 @@ dependencies = [
  "image",
  "jpeg-encoder",
  "krilla",
+]
+
+[[package]]
+name = "cw-sheets"
+version = "0.1.0"
+dependencies = [
+ "cw-core",
+ "cw-print",
+ "cw-ui",
+ "cw-winprint",
+ "egui",
+ "image",
 ]
 
 [[package]]

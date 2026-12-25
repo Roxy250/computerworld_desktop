@@ -9,6 +9,7 @@ use cw_forms::FormsScreen;
 use cw_idcards::IdCardsScreen;
 use cw_media::MediaScreen;
 use cw_photos::PassportScreen;
+use cw_sheets::{SheetsScreen, SlicerScreen};
 use cw_ui::{GalleryState, theme};
 use eframe::egui;
 
@@ -54,8 +55,10 @@ struct App {
     id_cards: IdCardsScreen,
     passport: PassportScreen,
     forms: FormsScreen,
+    sheets: SheetsScreen,
+    slicer: SlicerScreen,
     /// Which tool the Photos page shows.
-    form_tab: bool,
+    photo_tab: usize,
     converter: ConverterScreen,
     media: MediaScreen,
 }
@@ -70,7 +73,9 @@ impl App {
             id_cards: IdCardsScreen::default(),
             passport: PassportScreen::default(),
             forms: FormsScreen::default(),
-            form_tab: false,
+            sheets: SheetsScreen::default(),
+            slicer: SlicerScreen::default(),
+            photo_tab: 0,
             converter: ConverterScreen::default(),
             media: MediaScreen::default(),
         }
@@ -186,18 +191,23 @@ impl App {
             Page::IdCards => self.id_cards.show(ui, self.settings.keep_prints_days),
             Page::Photos => {
                 ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.form_tab, false, "Passport photos");
-                    ui.selectable_value(&mut self.form_tab, true, "Form photo and signature");
+                    let names = [
+                        "Passport photos",
+                        "Form photo and signature",
+                        "Photo sheets",
+                        "Photo slicer",
+                    ];
+                    for (index, name) in names.into_iter().enumerate() {
+                        ui.selectable_value(&mut self.photo_tab, index, name);
+                    }
                 });
                 ui.separator();
-                if self.form_tab {
-                    self.forms.show(ui);
-                } else {
-                    self.passport.show(ui, self.settings.keep_prints_days);
-                }
-                ui.separator();
-                for tool in tools_for_page(Page::Photos).into_iter().flatten() {
-                    ui.label(format!("{tool}: coming soon"));
+                let keep = self.settings.keep_prints_days;
+                match self.photo_tab {
+                    1 => self.forms.show(ui),
+                    2 => self.sheets.show(ui, keep),
+                    3 => self.slicer.show(ui),
+                    _ => self.passport.show(ui, keep),
                 }
             }
             page => {
@@ -356,16 +366,10 @@ fn theme_label(theme: ThemeChoice) -> &'static str {
 fn tools_for_page(page: Page) -> Option<&'static [&'static str]> {
     match page {
         Page::IdCards => Some(&["Aadhaar", "Ayushman", "E-Shram", "EPIC", "Senior Citizen"]),
-        Page::Photos => Some(&[
-            "Photo slicer",
-            "2x3 sheet",
-            "30-photo sheet",
-            "Polaroid",
-            "Stickers",
-        ]),
         Page::Qr => Some(&["Link", "WhatsApp", "Contact card", "Map", "Artistic"]),
         Page::Documents => Some(&["Family tree", "Resume"]),
-        Page::Pdf
+        Page::Photos
+        | Page::Pdf
         | Page::Media
         | Page::PriceList
         | Page::Customers
@@ -383,7 +387,6 @@ mod tests {
     #[test]
     fn tool_pages_have_the_expected_number_of_entries() {
         assert_eq!(tools_for_page(Page::IdCards).map_or(0, <[_]>::len), 5);
-        assert_eq!(tools_for_page(Page::Photos).map_or(0, <[_]>::len), 5);
         assert_eq!(tools_for_page(Page::Qr).map_or(0, <[_]>::len), 5);
         assert_eq!(tools_for_page(Page::Documents).map_or(0, <[_]>::len), 2);
     }

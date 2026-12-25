@@ -6,11 +6,11 @@
 use image::imageops::{FilterType, resize};
 use image::{Rgb, RgbImage};
 
-/// The paper colour around each block of the picture.
-fn paper(picture: &RgbImage) -> RgbImage {
+/// The paper colour all over the picture. Blocks are the longer side divided by
+/// `parts`: they must be much wider than the marks on the paper.
+pub fn paper(picture: &RgbImage, parts: u32) -> RgbImage {
     let (width, height) = picture.dimensions();
-    // Blocks much wider than a pen stroke or a ridge.
-    let block = (width.max(height) / 16).max(8);
+    let block = (width.max(height) / parts.max(1)).max(8);
     let (columns, rows) = (width.div_ceil(block), height.div_ceil(block));
     let bright = RgbImage::from_fn(columns, rows, |column, row| {
         let mut counts = [[0_u32; 256]; 3];
@@ -51,7 +51,7 @@ fn paper(picture: &RgbImage) -> RgbImage {
 /// `strength` from 0 to 1: higher removes more of the faint marks. `grey`
 /// drops colour, for thumb prints.
 pub fn whiten(picture: &RgbImage, strength: f32, grey: bool) -> RgbImage {
-    let paper = paper(picture);
+    let paper = paper(picture, 16);
     // Anything at least this close to the paper colour becomes pure white.
     let white = 0.93 - 0.3 * strength.clamp(0.0, 1.0);
     let black = 0.25;

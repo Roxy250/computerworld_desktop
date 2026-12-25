@@ -11,6 +11,7 @@ cw-forms.workspace = true
 cw-idcards.workspace = true
 cw-media.workspace = true
 cw-photos.workspace = true
+cw-sheets.workspace = true
 cw-ui.workspace = true
 eframe.workspace = true
 
