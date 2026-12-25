@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::batch::{self, FileResult, Folders, Report, file_name};
+use crate::batch::{FileResult, Report, file_name};
 
 use cw_core::jobs::JobContext;
 use cw_core::{AppError, Result};
@@ -92,13 +92,12 @@ fn lay_out(sheet: &mut Sheet, cards: &[Source]) {
 }
 
 /// Builds the A4 file from `files`, in file-name order. A file that fails is
-/// reported and left where it is. Originals move only after the PDF is saved.
-pub fn run(mut files: Vec<PathBuf>, move_originals: bool, job: &JobContext) -> Result<Report> {
+/// reported. The source files are only read.
+pub fn run(mut files: Vec<PathBuf>, job: &JobContext) -> Result<Report> {
     files.sort_by_key(|p| file_name(p));
-    let folders = files
-        .first()
-        .map(|f| Folders::for_file(f))
-        .ok_or_else(|| AppError::InvalidInput("Add at least one PDF".to_owned()))?;
+    if files.is_empty() {
+        return Err(AppError::InvalidInput("Add at least one PDF".to_owned()));
+    }
 
     let total = files.len();
     let mut cards = Vec::new();
@@ -119,28 +118,16 @@ pub fn run(mut files: Vec<PathBuf>, move_originals: bool, job: &JobContext) -> R
     }
 
     if cards.is_empty() {
-        return Ok(Report {
-            files: results,
-            pdf: None,
-            pages: 0,
-        });
+        return Ok(Report::empty(results));
     }
 
     let mut sheet = Sheet::new(A4_WIDTH, A4_HEIGHT);
     lay_out(&mut sheet, &cards);
     let pages = sheet.page_count();
-    let bytes = sheet.finish()?;
-    fs::create_dir_all(&folders.output)?;
-    let pdf = folders.output.join(OUTPUT_NAME);
-    fs::write(&pdf, bytes)?;
-
-    if move_originals {
-        batch::archive(&mut results, &folders.archive);
-    }
-
     Ok(Report {
         files: results,
-        pdf: Some(pdf),
+        pdf: Some(sheet.finish()?),
+        name: OUTPUT_NAME.to_owned(),
         pages,
     })
 }
@@ -160,7 +147,7 @@ mod tests {
         let input = file.clone();
         let _handle = cw_core::jobs::spawn(
             move |job| {
-                let report = run(vec![input], true, job)?;
+                let report = run(vec![input], job)?;
                 tx.send(report).expect("test ended");
                 Ok(())
             },

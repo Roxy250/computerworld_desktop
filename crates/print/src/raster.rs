@@ -32,9 +32,15 @@ impl RasterPdf {
 
     /// The first page at `dpi` dots per inch.
     pub fn first_page_at_dpi(&self, dpi: f32) -> Result<RgbImage> {
-        let (width, height) = self.page_size()?;
+        self.page_at_dpi(0, dpi)
+    }
+
+    /// Page `index` (from 0) at `dpi` dots per inch.
+    pub fn page_at_dpi(&self, index: usize, dpi: f32) -> Result<RgbImage> {
+        let (width, height) = self.page_points(index)?;
         let scale = dpi / 72.0;
         self.draw(
+            index,
             scale,
             scale,
             (width * scale).ceil(),
@@ -44,28 +50,36 @@ impl RasterPdf {
 
     /// The first page stretched to exactly `width` by `height` pixels.
     pub fn first_page_sized(&self, width: u32, height: u32) -> Result<RgbImage> {
-        let (w, h) = self.page_size()?;
+        let (w, h) = self.page_points(0)?;
         let (width, height) = (width as f32, height as f32);
         // The renderer rounds down, so aim just above the wanted size.
-        self.draw((width + 0.01) / w, (height + 0.01) / h, width, height)
+        self.draw(0, (width + 0.01) / w, (height + 0.01) / h, width, height)
     }
 
-    fn page_size(&self) -> Result<(f32, f32)> {
+    /// Width and height of page `index` in points.
+    pub fn page_points(&self, index: usize) -> Result<(f32, f32)> {
         self.pdf
             .pages()
-            .first()
+            .get(index)
             .map(|page| page.render_dimensions())
             .ok_or_else(|| invalid("This PDF has no pages"))
     }
 
-    fn draw(&self, x_scale: f32, y_scale: f32, width: f32, height: f32) -> Result<RgbImage> {
+    fn draw(
+        &self,
+        index: usize,
+        x_scale: f32,
+        y_scale: f32,
+        width: f32,
+        height: f32,
+    ) -> Result<RgbImage> {
         if !(1.0..=LIMIT).contains(&width) || !(1.0..=LIMIT).contains(&height) {
             return Err(invalid("This page is too large or too small"));
         }
         let page = self
             .pdf
             .pages()
-            .first()
+            .get(index)
             .ok_or_else(|| invalid("This PDF has no pages"))?;
         let pixmap = render(
             page,

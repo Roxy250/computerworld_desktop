@@ -7,3 +7,5 @@
 - Windows build check, which also rejects Rust files outside `crates/*/src`.
 - ID cards: Aadhaar A4 batch from password-protected PDFs (test build).
 - ID cards: Ayushman, E-Shram, EPIC and Senior Citizen batches.
+- ID cards print through the Windows dialog. No input or output folders, source PDFs are never
+  moved. Finished sheets are kept 1 day by default (setting) under Recent prints.

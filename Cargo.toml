@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/ui", "crates/print", "crates/tools/idcards", "crates/app"]
+members = ["crates/core", "crates/ui", "crates/print", "crates/winprint", "crates/tools/idcards", "crates/app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,6 +13,7 @@ cw-core = { path = "crates/core" }
 cw-ui = { path = "crates/ui" }
 cw-print = { path = "crates/print" }
 cw-idcards = { path = "crates/tools/idcards" }
+cw-winprint = { path = "crates/winprint" }
 egui = "=0.38.1"
 eframe = { version = "=0.38.1", default-features = false, features = ["default_fonts", "glow"] }
 serde = { version = "1", features = ["derive"] }
@@ -27,6 +28,8 @@ jpeg-encoder = "=0.7.1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # Windows file dialogs.
 rfd = "=0.18.0"
+# Windows printing. Only crates/winprint may use it.
+windows-sys = "=0.61.2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

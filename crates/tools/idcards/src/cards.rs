@@ -12,7 +12,7 @@ use cw_print::canvas::{
 };
 use cw_print::{RasterPdf, RgbImage};
 
-use crate::batch::{self, FileResult, Folders, Report, file_name};
+use crate::batch::{FileResult, Report, file_name};
 use crate::detect::{color_blocks, content_bounds};
 
 const A4: (u32, u32) = (2480, 3508);
@@ -184,25 +184,19 @@ fn sheet(layout: &Layout, cards: &[(RgbImage, RgbImage)]) -> RgbImage {
     page
 }
 
-/// Builds the A4 file. A file that fails is reported and left where it is.
-/// Originals move only after the PDF is saved.
+/// Builds the A4 file. A file that fails is reported. The source files are only
+/// read.
 pub fn run(
     kind: Kind,
     mut files: Vec<PathBuf>,
-    saved_back_page: Option<PathBuf>,
-    move_originals: bool,
+    back_page: Option<PathBuf>,
     job: &JobContext,
 ) -> Result<Report> {
     kind.sort(&mut files);
-    let folders = files
-        .first()
-        .map(|f| Folders::for_file(f))
-        .ok_or_else(|| invalid("Add at least one PDF"))?;
-    // The Python tool's own image wins over one chosen in the app.
-    let beside = folders.base.join("assets").join(BACK_PAGE_NAME);
-    let back_page = Some(beside)
-        .filter(|p| p.is_file())
-        .or_else(|| saved_back_page.filter(|p| p.is_file()));
+    if files.is_empty() {
+        return Err(invalid("Add at least one PDF"));
+    }
+    let back_page = back_page.filter(|p| p.is_file());
 
     let layout = kind.layout();
     let total = files.len();
@@ -245,26 +239,15 @@ pub fn run(
     }
 
     if pages.is_empty() {
-        return Ok(Report {
-            files: results,
-            pdf: None,
-            pages: 0,
-        });
+        return Ok(Report::empty(results));
     }
 
     let count = pages.len();
-    // A4 at 300 DPI, as Pillow sizes it.
-    let bytes = jpeg_pages_to_pdf(pages, 595.2, 841.92)?;
-    fs::create_dir_all(&folders.output)?;
-    let pdf = folders.output.join(kind.output_name());
-    fs::write(&pdf, bytes)?;
-    if move_originals {
-        batch::archive(&mut results, &folders.archive);
-    }
-
     Ok(Report {
         files: results,
-        pdf: Some(pdf),
+        // A4 at 300 DPI, as Pillow sizes it.
+        pdf: Some(jpeg_pages_to_pdf(pages, 595.2, 841.92)?),
+        name: kind.output_name(),
         pages: count,
     })
 }

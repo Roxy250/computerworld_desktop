@@ -166,7 +166,7 @@ impl App {
     fn show_page(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().show(ui, |ui| match self.page {
             Page::Settings => self.show_settings(ui),
-            Page::IdCards => self.id_cards.show(ui),
+            Page::IdCards => self.id_cards.show(ui, self.settings.keep_prints_days),
             page => {
                 if let Some(tools) = tools_for_page(page) {
                     for tool in tools {
@@ -183,7 +183,27 @@ impl App {
         });
     }
 
+    fn show_print_settings(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Printing");
+        ui.horizontal(|ui| {
+            ui.label("Keep printed sheets for reprinting");
+            egui::ComboBox::from_id_salt("keep_prints")
+                .selected_text(keep_label(self.settings.keep_prints_days))
+                .show_ui(ui, |ui| {
+                    for days in [0, 1, 7, 30] {
+                        ui.selectable_value(
+                            &mut self.settings.keep_prints_days,
+                            days,
+                            keep_label(days),
+                        );
+                    }
+                });
+        });
+        ui.label("These sheets hold customers' ID details, so shorter is safer.");
+    }
+
     fn show_settings(&mut self, ui: &mut egui::Ui) {
+        self.show_print_settings(ui);
         ui.heading("Appearance");
 
         ui.horizontal(|ui| {
@@ -221,6 +241,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let previous = self.settings.clone();
+        self.id_cards.tidy(&ctx, self.settings.keep_prints_days);
 
         self.sync_zoom(&ctx);
 
@@ -257,6 +278,14 @@ fn short_page_label(page: Page) -> &'static str {
         Page::Applications => "AP",
         Page::Summary => "DS",
         Page::Settings => "SE",
+    }
+}
+
+fn keep_label(days: u16) -> String {
+    match days {
+        0 => "Don't keep".to_owned(),
+        1 => "1 day".to_owned(),
+        n => format!("{n} days"),
     }
 }
 

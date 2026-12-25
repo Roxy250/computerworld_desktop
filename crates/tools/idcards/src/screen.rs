@@ -1,12 +1,18 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
 
 use cw_core::jobs::{JobHandle, JobUpdate, spawn};
-use cw_ui::widgets::{Status, drop_zone, file_row, primary_button, progress_row, secondary_button};
+use cw_ui::widgets::{
+    Status, drop_zone, file_row, primary_button, progress_row, secondary_button, status_label,
+};
 use egui::Ui;
 
 use crate::aadhaar;
-use crate::batch::{FileResult, Report};
+use crate::batch::{FileResult, Report, file_name};
 use crate::cards::{self, BACK_PAGE_NAME, Kind};
+use crate::output::{self, keep_back_page, pick_image, pick_pdfs, pick_save};
+use crate::store;
 
 /// The tabs; `None` is Aadhaar, which keeps vector quality.
 const TABS: [(&str, Option<Kind>); 5] = [
@@ -17,28 +23,34 @@ const TABS: [(&str, Option<Kind>); 5] = [
     ("Senior Citizen", Some(Kind::Senior)),
 ];
 
+const TIDY_EVERY: Duration = Duration::from_secs(60 * 60);
+
+/// What to do with a sheet once it is built.
+#[derive(Clone, Copy)]
+enum Then {
+    Print,
+    Save,
+}
+
+struct Built {
+    data: Arc<Vec<u8>>,
+    name: String,
+}
+
+#[derive(Default)]
 pub struct IdCardsScreen {
     kind: Option<Kind>,
     files: Vec<FileResult>,
-    move_originals: bool,
-    job: Option<JobHandle<Report>>,
+    built: Option<Built>,
+    /// Printed or saved, so the next file starts a new list.
+    done: bool,
+    building: Option<(JobHandle<Report>, Then)>,
+    printing: Option<JobHandle<()>>,
     progress: (usize, usize),
-    saved: Option<PathBuf>,
     message: Option<(Status, String)>,
-}
-
-impl Default for IdCardsScreen {
-    fn default() -> Self {
-        Self {
-            kind: None,
-            files: Vec::new(),
-            move_originals: true,
-            job: None,
-            progress: (0, 0),
-            saved: None,
-            message: None,
-        }
-    }
+    tidied: Option<(Instant, u16)>,
+    /// Lets background jobs ask for a repaint.
+    wake: Option<egui::Context>,
 }
 
 fn is_pdf(path: &Path) -> bool {
@@ -51,65 +63,35 @@ fn saved_back_page() -> PathBuf {
     cw_core::data_dir().join("assets").join(BACK_PAGE_NAME)
 }
 
-/// Keeps a PNG copy, so the choice is remembered.
-fn keep_back_page(from: &Path) -> Result<(), String> {
-    let to = saved_back_page();
-    if let Some(folder) = to.parent() {
-        std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-    }
-    image::open(from)
-        .and_then(|picture| picture.save(&to))
-        .map_err(|e| e.to_string())
-}
-
-#[cfg(windows)]
-fn pick_image() -> Option<PathBuf> {
-    rfd::FileDialog::new()
-        .add_filter("Image", &["png", "jpg", "jpeg"])
-        .pick_file()
-}
-
-#[cfg(not(windows))]
-fn pick_image() -> Option<PathBuf> {
-    None
-}
-
-#[cfg(windows)]
-fn pick_pdfs() -> Vec<PathBuf> {
-    rfd::FileDialog::new()
-        .add_filter("PDF", &["pdf"])
-        .pick_files()
-        .unwrap_or_default()
-}
-
-#[cfg(not(windows))]
-fn pick_pdfs() -> Vec<PathBuf> {
-    Vec::new()
-}
-
-/// Opens a file or folder with the program Windows uses for it.
-fn open(path: &Path) {
-    if cfg!(windows) {
-        // Failure just means nothing opens; the path is shown on screen.
-        let _ = std::process::Command::new("explorer").arg(path).spawn();
-    }
-}
-
 impl IdCardsScreen {
+    /// Deletes kept sheets that are too old: at start, hourly and when the
+    /// setting changes.
+    pub fn tidy(&mut self, ctx: &egui::Context, keep_days: u16) {
+        let due = self
+            .tidied
+            .is_none_or(|(at, days)| days != keep_days || at.elapsed() >= TIDY_EVERY);
+        if due {
+            store::purge(&store::folder(), keep_days, SystemTime::now());
+            self.tidied = Some((Instant::now(), keep_days));
+            ctx.request_repaint_after(TIDY_EVERY);
+        }
+    }
+
+    fn clear(&mut self) {
+        self.files.clear();
+        self.built = None;
+        self.done = false;
+        self.message = None;
+    }
+
     fn add(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
-        // A new batch starts once the last one has finished.
-        let mut fresh = self.saved.is_some();
-        for path in paths {
-            if !is_pdf(&path) {
-                continue;
-            }
-            if fresh {
-                self.files.clear();
-                self.saved = None;
-                self.message = None;
-                fresh = false;
+        for path in paths.into_iter().filter(|p| is_pdf(p)) {
+            if self.done {
+                self.clear();
             }
             if !self.files.iter().any(|f| f.path == path) {
+                // The sheet no longer matches the list.
+                self.built = None;
                 self.files.push(FileResult {
                     path,
                     ..FileResult::default()
@@ -118,69 +100,136 @@ impl IdCardsScreen {
         }
     }
 
-    fn poll(&mut self) {
-        while let Some(update) = self.job.as_ref().and_then(JobHandle::try_next) {
+    fn poll(&mut self, keep_days: u16) {
+        while let Some((job, then)) = &self.building {
+            let then = *then;
+            let Some(update) = job.try_next() else { break };
             match update {
                 JobUpdate::Progress { done, total } => self.progress = (done, total),
                 JobUpdate::Finished(result) => {
-                    self.job = None;
+                    self.building = None;
                     match result {
-                        Ok(report) => self.finish(report),
+                        Ok(report) => self.built_report(report, then, keep_days),
                         Err(e) => self.message = Some((Status::Error, e.to_string())),
                     }
                 }
             }
         }
+        while let Some(update) = self.printing.as_ref().and_then(JobHandle::try_next) {
+            match update {
+                JobUpdate::Progress { done, total } => self.progress = (done, total),
+                JobUpdate::Finished(result) => {
+                    self.printing = None;
+                    self.message = Some(match result {
+                        Ok(()) => (Status::Ok, "Sent to the printer".to_owned()),
+                        Err(e) => (Status::Error, e.to_string()),
+                    });
+                }
+            }
+        }
     }
 
-    fn clear(&mut self) {
-        self.files.clear();
-        self.saved = None;
-        self.message = None;
-    }
-
-    fn finish(&mut self, report: Report) {
+    fn built_report(&mut self, report: Report, then: Then, keep_days: u16) {
         let good = report.files.iter().filter(|f| f.ok).count();
         let failed = report.files.len() - good;
-        self.message = Some(match &report.pdf {
-            Some(_) => (
-                if failed == 0 {
-                    Status::Ok
-                } else {
-                    Status::Warn
-                },
-                format!(
-                    "{good} card(s) on {} page(s), {failed} failed",
-                    report.pages
-                ),
-            ),
-            None => (Status::Error, "No card could be added".to_owned()),
-        });
-        // Two of the Python tools open the result themselves.
-        if matches!(self.kind, Some(Kind::Ayushman | Kind::Epic))
-            && let Some(pdf) = &report.pdf
-        {
-            open(pdf);
-        }
-        self.saved = report.pdf;
         self.files = report.files;
+        let Some(data) = report.pdf else {
+            self.message = Some((Status::Error, "No card could be added".to_owned()));
+            return;
+        };
+        self.built = Some(Built {
+            data: Arc::new(data),
+            name: report.name,
+        });
+        if failed > 0 {
+            // Never print part of a batch without the user saying so.
+            self.message = Some((
+                Status::Warn,
+                format!("{failed} file(s) failed. Press the button again to use the other {good}."),
+            ));
+            return;
+        }
+        self.message = Some((
+            Status::Ok,
+            format!("{good} card(s) on {} page(s)", report.pages),
+        ));
+        self.finish(then, keep_days);
     }
 
-    fn start(&mut self, ui: &Ui) {
-        let files: Vec<PathBuf> = self.files.iter().map(|f| f.path.clone()).collect();
-        let move_originals = self.move_originals;
-        let ctx = ui.ctx().clone();
-        self.progress = (0, files.len());
-        self.saved = None;
-        self.message = None;
-        let kind = self.kind;
-        self.job = Some(spawn(
-            move |job| match kind {
-                None => aadhaar::run(files, move_originals, job),
-                Some(kind) => cards::run(kind, files, Some(saved_back_page()), move_originals, job),
+    /// Prints or saves the built sheet.
+    fn finish(&mut self, then: Then, keep_days: u16) {
+        let Some(built) = &self.built else { return };
+        let (data, name) = (built.data.clone(), built.name.clone());
+        match then {
+            Then::Print => {
+                // Printing the same sheet again keeps no second copy.
+                let first = !self.done;
+                if self.print(data.clone()) {
+                    self.done = true;
+                    if first
+                        && keep_days > 0
+                        && let Err(e) = store::keep(&store::folder(), &name, &data)
+                    {
+                        self.message =
+                            Some((Status::Warn, format!("Printing, but no copy kept: {e}")));
+                    }
+                }
+            }
+            Then::Save => {
+                if let Some(to) = pick_save(&name) {
+                    self.message = Some(match std::fs::write(&to, data.as_ref()) {
+                        Ok(()) => {
+                            self.done = true;
+                            (Status::Ok, format!("Saved {}", to.display()))
+                        }
+                        Err(e) => (Status::Error, format!("Could not save: {e}")),
+                    });
+                }
+            }
+        }
+    }
+
+    /// Shows the print dialog. True when printing has started.
+    fn print(&mut self, data: Arc<Vec<u8>>) -> bool {
+        let printer = match cw_winprint::choose_printer() {
+            Ok(Some(printer)) => printer,
+            Ok(None) => return false,
+            Err(e) => {
+                self.message = Some((Status::Error, e));
+                return false;
+            }
+        };
+        self.progress = (0, 1);
+        let ctx = self.wake.clone();
+        self.printing = Some(spawn(
+            move |job| output::print(&data, printer, job),
+            move || {
+                if let Some(ctx) = &ctx {
+                    ctx.request_repaint();
+                }
             },
-            move || ctx.request_repaint(),
         ));
+        true
+    }
+
+    fn build(&mut self, then: Then) {
+        let files: Vec<PathBuf> = self.files.iter().map(|f| f.path.clone()).collect();
+        let kind = self.kind;
+        let ctx = self.wake.clone();
+        self.progress = (0, files.len());
+        self.message = None;
+        let job = spawn(
+            move |job| match kind {
+                None => aadhaar::run(files, job),
+                Some(kind) => cards::run(kind, files, Some(saved_back_page()), job),
+            },
+            move || {
+                if let Some(ctx) = &ctx {
+                    ctx.request_repaint();
+                }
+            },
+        );
+        self.building = Some((job, then));
     }
 
     fn show_tabs(&mut self, ui: &mut Ui, busy: bool) {
@@ -205,11 +254,11 @@ impl IdCardsScreen {
                     ui.label(if saved_back_page().is_file() {
                         "Back page image: saved."
                     } else {
-                        "Two-page cards need the back page image (assets\\backpage.png)."
+                        "Two-page cards need the back page image."
                     });
                     if secondary_button(ui, "Choose back page").clicked()
                         && let Some(file) = pick_image()
-                        && let Err(e) = keep_back_page(&file)
+                        && let Err(e) = keep_back_page(&file, &saved_back_page())
                     {
                         self.message = Some((Status::Error, e));
                     }
@@ -219,12 +268,63 @@ impl IdCardsScreen {
         }
     }
 
-    pub fn show(&mut self, ui: &mut Ui) {
-        self.poll();
-        let busy = self.job.is_some();
+    fn show_actions(&mut self, ui: &mut Ui, keep_days: u16) {
+        let mut chosen = None;
+        ui.horizontal(|ui| {
+            if primary_button(ui, "Print").clicked() {
+                chosen = Some(Then::Print);
+            }
+            if secondary_button(ui, "Save PDF").clicked() {
+                chosen = Some(Then::Save);
+            }
+            if secondary_button(ui, "Clear list").clicked() {
+                self.clear();
+            }
+        });
+        if let Some(then) = chosen {
+            if self.built.is_some() {
+                self.finish(then, keep_days);
+            } else {
+                self.build(then);
+            }
+        }
+    }
+
+    fn show_recent(&mut self, ui: &mut Ui, busy: bool) {
+        let sheets = store::list(&store::folder());
+        if sheets.is_empty() {
+            return;
+        }
+        ui.separator();
+        ui.strong("Recent prints");
+        for sheet in sheets {
+            ui.horizontal(|ui| {
+                ui.add_enabled_ui(!busy, |ui| {
+                    if secondary_button(ui, "Print again").clicked() {
+                        match std::fs::read(&sheet) {
+                            Ok(data) => {
+                                self.print(Arc::new(data));
+                            }
+                            Err(e) => self.message = Some((Status::Error, e.to_string())),
+                        }
+                    }
+                    if secondary_button(ui, "Delete").clicked()
+                        && let Err(e) = std::fs::remove_file(&sheet)
+                    {
+                        self.message = Some((Status::Error, e.to_string()));
+                    }
+                });
+                ui.label(file_name(&sheet).trim_end_matches(".pdf"));
+            });
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, keep_days: u16) {
+        self.wake = Some(ui.ctx().clone());
+        self.poll(keep_days);
+        let busy = self.building.is_some() || self.printing.is_some();
 
         self.show_tabs(ui, busy);
-
         if !busy {
             let dropped: Vec<PathBuf> = ui.input(|i| {
                 i.raw
@@ -239,51 +339,23 @@ impl IdCardsScreen {
             }
         }
 
-        ui.checkbox(
-            &mut self.move_originals,
-            "Move used PDFs to processed_cards",
-        );
-
         if busy {
-            if progress_row(ui, self.progress.0, self.progress.1)
-                && let Some(job) = &self.job
-            {
-                job.cancel();
+            if progress_row(ui, self.progress.0, self.progress.1) {
+                if let Some((job, _)) = &self.building {
+                    job.cancel();
+                }
+                if let Some(job) = &self.printing {
+                    job.cancel();
+                }
             }
         } else if !self.files.is_empty() {
-            ui.horizontal(|ui| {
-                if self.saved.is_none() && primary_button(ui, "Make A4 PDF").clicked() {
-                    self.start(ui);
-                }
-                if let Some(pdf) = self.saved.clone() {
-                    if primary_button(ui, "Open PDF").clicked() {
-                        open(&pdf);
-                    }
-                    if secondary_button(ui, "Open folder").clicked()
-                        && let Some(folder) = pdf.parent()
-                    {
-                        open(folder);
-                    }
-                }
-                if secondary_button(ui, "Clear list").clicked() {
-                    self.clear();
-                }
-            });
+            self.show_actions(ui, keep_days);
         }
 
         if let Some((status, text)) = &self.message {
-            cw_ui::widgets::status_label(ui, *status, text);
+            status_label(ui, *status, text);
         }
-        if let Some(pdf) = &self.saved {
-            ui.label(pdf.display().to_string());
-        }
-
         for file in &self.files {
-            let name = file
-                .path
-                .file_name()
-                .map(|n| n.to_string_lossy())
-                .unwrap_or_default();
             let status = if file.note.is_empty() || (file.ok && file.note == "Added") {
                 Status::Ok
             } else if file.ok {
@@ -296,7 +368,8 @@ impl IdCardsScreen {
             } else {
                 &file.note
             };
-            file_row(ui, &name, status, note);
+            file_row(ui, &file_name(&file.path), status, note);
         }
+        self.show_recent(ui, busy);
     }
 }

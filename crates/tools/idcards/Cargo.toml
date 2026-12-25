@@ -9,6 +9,7 @@ chrono.workspace = true
 cw-core.workspace = true
 cw-print.workspace = true
 cw-ui.workspace = true
+cw-winprint.workspace = true
 egui.workspace = true
 image.workspace = true
 

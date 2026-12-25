@@ -27,6 +27,8 @@ pub struct Settings {
     pub zoom_percent: u16,
     pub sidebar_collapsed: bool,
     pub bill_panel_visible: bool,
+    /// Days a printed sheet is kept for reprinting. 0 keeps nothing.
+    pub keep_prints_days: u16,
 }
 
 impl Default for Settings {
@@ -36,6 +38,7 @@ impl Default for Settings {
             zoom_percent: 100,
             sidebar_collapsed: false,
             bill_panel_visible: true,
+            keep_prints_days: 1,
         }
     }
 }

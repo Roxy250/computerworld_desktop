@@ -362,6 +362,7 @@ dependencies = [
  "cw-core",
  "cw-print",
  "cw-ui",
+ "cw-winprint",
  "egui",
  "image",
  "rfd",
@@ -385,6 +386,13 @@ version = "0.1.0"
 dependencies = [
  "cw-core",
  "egui",
+]
+
+[[package]]
+name = "cw-winprint"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

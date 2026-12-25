@@ -9,7 +9,8 @@
 | `crates/print` (`cw-print`) | open (password) PDFs, vector sheets, page rendering, picture sheets | core, krilla, hayro, image |
 | `crates/tools/<name>` (`cw-<name>`) | one tool group: logic plus screen | core, ui, print |
 
-Tools never depend on each other. `cw-print` takes top-left point coordinates, like PyMuPDF.
+`crates/winprint` (`cw-winprint`) is the Windows print dialog and printing at actual size, and the only
+crate allowed to use `unsafe`. Tools never depend on each other. `cw-print` takes top-left point coordinates, like PyMuPDF.
 
 ## Decisions
 - Theme: only the selection is inverted. egui takes "strong" text colour from the pressed state.
