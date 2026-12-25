@@ -1,12 +1,16 @@
 //! Printed sheets kept for a while so they can be reprinted. Only the finished
-//! A4 file is kept, never the customer's PDF.
+//! sheet is kept, never the customer's file.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use crate::batch::file_name;
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
 
 pub fn folder() -> PathBuf {
     cw_core::data_dir().join("prints")

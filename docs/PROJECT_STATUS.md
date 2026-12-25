@@ -13,5 +13,10 @@
 - Not done: Aadhaar PVC PNG export.
 - Known: the Aadhaar output can be larger than Python's (identical fonts are not merged across cards).
 
+**Stage 3 (photos): passport photos built, waiting for the owner's check.** Frame each photo (drag,
+zoom, rotate, head guide), four layouts from the batch maker, gap, cut marks, copies per person, print
+or Save PDF. Not yet tried: 4x6 paper on the real printer (side margin is narrow, may need borderless).
+Next: photo slicer, photo sheets, form photo resizer.
+
 Source scripts are kept privately in the Claude Project.
 Not checked yet: startup time and RAM on the shop PC.

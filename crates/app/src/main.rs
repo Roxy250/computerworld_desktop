@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use cw_core::{Page, Settings, ThemeChoice, data_dir, logging};
 use cw_idcards::IdCardsScreen;
+use cw_photos::PassportScreen;
 use cw_ui::{GalleryState, theme};
 use eframe::egui;
 
@@ -48,6 +49,7 @@ struct App {
     settings_path: PathBuf,
     gallery: GalleryState,
     id_cards: IdCardsScreen,
+    passport: PassportScreen,
 }
 
 impl App {
@@ -58,6 +60,7 @@ impl App {
             settings_path,
             gallery: GalleryState::default(),
             id_cards: IdCardsScreen::default(),
+            passport: PassportScreen::default(),
         }
     }
 
@@ -167,6 +170,13 @@ impl App {
         egui::ScrollArea::vertical().show(ui, |ui| match self.page {
             Page::Settings => self.show_settings(ui),
             Page::IdCards => self.id_cards.show(ui, self.settings.keep_prints_days),
+            Page::Photos => {
+                self.passport.show(ui, self.settings.keep_prints_days);
+                ui.separator();
+                for tool in tools_for_page(Page::Photos).into_iter().flatten() {
+                    ui.label(format!("{tool}: coming soon"));
+                }
+            }
             page => {
                 if let Some(tools) = tools_for_page(page) {
                     for tool in tools {
@@ -242,6 +252,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         let previous = self.settings.clone();
         self.id_cards.tidy(&ctx, self.settings.keep_prints_days);
+        self.passport.tidy(self.settings.keep_prints_days);
 
         self.sync_zoom(&ctx);
 
@@ -301,8 +312,6 @@ fn tools_for_page(page: Page) -> Option<&'static [&'static str]> {
     match page {
         Page::IdCards => Some(&["Aadhaar", "Ayushman", "E-Shram", "EPIC", "Senior Citizen"]),
         Page::Photos => Some(&[
-            "Passport photo",
-            "Batch passport",
             "Photo slicer",
             "2x3 sheet",
             "30-photo sheet",
@@ -333,7 +342,7 @@ mod tests {
     #[test]
     fn tool_pages_have_the_expected_number_of_entries() {
         assert_eq!(tools_for_page(Page::IdCards).map_or(0, <[_]>::len), 5);
-        assert_eq!(tools_for_page(Page::Photos).map_or(0, <[_]>::len), 7);
+        assert_eq!(tools_for_page(Page::Photos).map_or(0, <[_]>::len), 5);
         assert_eq!(tools_for_page(Page::Pdf).map_or(0, <[_]>::len), 6);
         assert_eq!(tools_for_page(Page::Qr).map_or(0, <[_]>::len), 5);
         assert_eq!(tools_for_page(Page::Documents).map_or(0, <[_]>::len), 2);

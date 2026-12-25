@@ -35,6 +35,26 @@ enum Item {
         image: Image,
         area: Area,
     },
+    Line {
+        from: (f32, f32),
+        to: (f32, f32),
+        gray: f32,
+        width: f32,
+    },
+}
+
+/// A picture ready to be placed any number of times; it is stored once.
+#[derive(Clone)]
+pub struct Picture(Image);
+
+impl Picture {
+    pub fn new(picture: &RgbImage) -> Self {
+        let mut rgba = Vec::with_capacity(picture.as_raw().len() / 3 * 4);
+        for pixel in picture.pixels() {
+            rgba.extend_from_slice(&[pixel.0[0], pixel.0[1], pixel.0[2], 255]);
+        }
+        Self(Image::from_rgba8(rgba, picture.width(), picture.height()))
+    }
 }
 
 /// A new PDF with pages of one size.
@@ -97,12 +117,25 @@ impl Sheet {
 
     /// A picture stored without loss, filling `area`.
     pub fn picture(&mut self, picture: &RgbImage, area: Area) {
-        let mut rgba = Vec::with_capacity(picture.as_raw().len() / 3 * 4);
-        for pixel in picture.pixels() {
-            rgba.extend_from_slice(&[pixel.0[0], pixel.0[1], pixel.0[2], 255]);
-        }
-        let image = Image::from_rgba8(rgba, picture.width(), picture.height());
-        self.push(Item::Picture { image, area });
+        let picture = Picture::new(picture);
+        self.place_picture(&picture, area);
+    }
+
+    pub fn place_picture(&mut self, picture: &Picture, area: Area) {
+        self.push(Item::Picture {
+            image: picture.0.clone(),
+            area,
+        });
+    }
+
+    /// A solid straight line.
+    pub fn line(&mut self, from: (f32, f32), to: (f32, f32), gray: f32, width: f32) {
+        self.push(Item::Line {
+            from,
+            to,
+            gray,
+            width,
+        });
     }
 
     /// The finished PDF file.
@@ -196,6 +229,21 @@ fn draw(surface: &mut Surface<'_>, item: &Item, page_width: f32) -> Result<()> {
             surface.push_transform(&Transform::from_translate(area.left, area.top));
             surface.draw_image(image.clone(), size);
             surface.pop();
+        }
+        Item::Line {
+            from,
+            to,
+            gray,
+            width,
+        } => {
+            let mut path = PathBuilder::new();
+            path.move_to(from.0, from.1);
+            path.line_to(to.0, to.1);
+            if let Some(path) = path.finish() {
+                surface.set_fill(None);
+                surface.set_stroke(Some(outline(*gray, *width, None)));
+                surface.draw_path(&path);
+            }
         }
     }
     Ok(())

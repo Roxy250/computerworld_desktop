@@ -7,6 +7,7 @@ publish.workspace = true
 [dependencies]
 cw-core.workspace = true
 cw-idcards.workspace = true
+cw-photos.workspace = true
 cw-ui.workspace = true
 eframe.workspace = true
 

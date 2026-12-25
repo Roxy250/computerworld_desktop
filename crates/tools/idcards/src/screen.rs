@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use cw_core::jobs::{JobHandle, JobUpdate, spawn};
-use cw_print::RgbImage;
+use cw_print::{RgbImage, output, store};
 use cw_ui::widgets::{
     Status, drop_zone, file_row, primary_button, progress_row, secondary_button, status_label,
 };
@@ -12,8 +12,7 @@ use egui::Ui;
 use crate::aadhaar;
 use crate::batch::{FileResult, Report, file_name};
 use crate::cards::{self, BACK_PAGE_NAME, Kind};
-use crate::output::{self, keep_back_page, pick_image, pick_pdfs, pick_save};
-use crate::store;
+use crate::output::{keep_back_page, pick_image, pick_pdfs, pick_save};
 
 /// The tabs; `None` is Aadhaar, which keeps vector quality.
 const TABS: [(&str, Option<Kind>); 5] = [
@@ -218,7 +217,7 @@ impl IdCardsScreen {
         self.progress = (0, 1);
         let ctx = self.wake.clone();
         self.printing = Some(spawn(
-            move |job| output::print(&data, printer, job),
+            move |job| output::print(&data, printer, "Computer World ID cards", job),
             move || {
                 if let Some(ctx) = &ctx {
                     ctx.request_repaint();
@@ -241,7 +240,7 @@ impl IdCardsScreen {
                     Some(kind) => cards::run(kind, files, Some(saved_back_page()), job),
                 }?;
                 if let Some(data) = &report.pdf {
-                    report.previews = output::previews(data)?;
+                    report.previews = output::previews(data, 50.0)?;
                 }
                 Ok(report)
             },

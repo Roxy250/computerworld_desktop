@@ -3,8 +3,8 @@ use std::ptr;
 use windows_sys::Win32::Foundation::GlobalFree;
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteDC, GetDeviceCaps, HALFTONE, HDC,
-    LOGPIXELSX, LOGPIXELSY, PHYSICALOFFSETX, PHYSICALOFFSETY, SRCCOPY, SetBrushOrgEx,
-    SetStretchBltMode, StretchDIBits,
+    LOGPIXELSX, LOGPIXELSY, PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH,
+    SRCCOPY, SetBrushOrgEx, SetStretchBltMode, StretchDIBits,
 };
 use windows_sys::Win32::Storage::Xps::{AbortDoc, DOCINFOW, EndDoc, EndPage, StartDocW, StartPage};
 use windows_sys::Win32::UI::Controls::Dialogs::{
@@ -97,8 +97,8 @@ pub struct Document {
 
 impl Document {
     /// Prints one page. `rgb` holds `pixels` rows of red, green, blue, and
-    /// `points` is the real size of the page. It is placed from the paper's
-    /// corner without scaling to fit.
+    /// `points` is the real size of the page. It is centred on the paper
+    /// without scaling to fit, and turned if the paper is the other way round.
     pub fn page(
         &mut self,
         rgb: &[u8],
@@ -110,24 +110,35 @@ impl Document {
         if width == 0 || height == 0 || rgb.len() != width * height * 3 {
             return Err(failed());
         }
+        let paper_width = self.printer.caps(PHYSICALWIDTH);
+        let paper_height = self.printer.caps(PHYSICALHEIGHT);
+        let turn = width != height && (width > height) != (paper_width > paper_height);
+        let (width, height, points) = if turn {
+            (height, width, (points.1, points.0))
+        } else {
+            (width, height, points)
+        };
         // Windows wants blue first and rows padded to four bytes.
         let stride = (width * 3).div_ceil(4) * 4;
         let mut bgr = vec![0u8; stride * height];
-        for (to, from) in bgr
-            .chunks_exact_mut(stride)
-            .zip(rgb.chunks_exact(width * 3))
-        {
-            for (out, pixel) in to.chunks_exact_mut(3).zip(from.chunks_exact(3)) {
-                out.copy_from_slice(&[pixel[2], pixel[1], pixel[0]]);
+        for (row, to) in bgr.chunks_exact_mut(stride).enumerate() {
+            for (column, out) in to.chunks_exact_mut(3).take(width).enumerate() {
+                // Turned a quarter: the old right column becomes the top row.
+                let at = if turn {
+                    (column * height + (height - 1 - row)) * 3
+                } else {
+                    (row * width + column) * 3
+                };
+                out.copy_from_slice(&[rgb[at + 2], rgb[at + 1], rgb[at]]);
             }
         }
 
         // SAFETY: all zeroes is a valid BITMAPINFO.
         let mut info: BITMAPINFO = unsafe { std::mem::zeroed() };
         info.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
-        info.bmiHeader.biWidth = pixels.0 as i32;
+        info.bmiHeader.biWidth = width as i32;
         // Negative: the first row is the top one.
-        info.bmiHeader.biHeight = -(pixels.1 as i32);
+        info.bmiHeader.biHeight = -(height as i32);
         info.bmiHeader.biPlanes = 1;
         info.bmiHeader.biBitCount = 24;
         info.bmiHeader.biCompression = BI_RGB;
@@ -138,8 +149,8 @@ impl Document {
         let out_width = (points.0 / 72.0 * dpi_x).round() as i32;
         let out_height = (points.1 / 72.0 * dpi_y).round() as i32;
         // The device's zero is the printable corner, not the paper's.
-        let x = -printer.caps(PHYSICALOFFSETX);
-        let y = -printer.caps(PHYSICALOFFSETY);
+        let x = (paper_width - out_width) / 2 - printer.caps(PHYSICALOFFSETX);
+        let y = (paper_height - out_height) / 2 - printer.caps(PHYSICALOFFSETY);
 
         // SAFETY: `dc` is live; `bgr` matches the size described by `info` and
         // both outlive the calls.
@@ -157,8 +168,8 @@ impl Document {
                 out_height,
                 0,
                 0,
-                pixels.0 as i32,
-                pixels.1 as i32,
+                width as i32,
+                height as i32,
                 bgr.as_ptr().cast(),
                 &info,
                 DIB_RGB_COLORS,

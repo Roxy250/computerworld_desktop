@@ -24,4 +24,6 @@ crate allowed to use `unsafe`. Tools never depend on each other. `cw-print` take
 - Cards are drawn directly at 600 DPI and placed losslessly; do not add resize or JPEG steps.
 - When porting a Python tool, check whether there is a better approach and tell the owner.
 - Later: rusqlite.
+- `cw-print` also holds what every tool shares after building a sheet: previews, printing (centred,
+  turned to suit the paper) and kept sheets.
 - Frozen contracts: files marked `FROZEN CONTRACT`, all public signatures in stubs, every `Cargo.toml`.

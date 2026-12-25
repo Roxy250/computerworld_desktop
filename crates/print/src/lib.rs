@@ -5,13 +5,15 @@
 //! PyMuPDF, so layouts carry over from the Python tools unchanged.
 
 pub mod canvas;
+pub mod output;
 mod raster;
 mod sheet;
 mod source;
+pub mod store;
 
 pub use image::RgbImage;
 pub use raster::RasterPdf;
-pub use sheet::Sheet;
+pub use sheet::{Picture, Sheet};
 pub use source::Source;
 
 /// A rectangle from its top-left corner.
