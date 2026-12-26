@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- ID cards: a dustbin on each file removes just that file.
+- Passport photos: rotation slider in degrees; long file names are cut short so Remove stays visible.
 - App shell: sidebar, pages, bill panel placeholder, theme and zoom settings.
 - Shared theme and widgets in black and white with status colours.
 - Settings file, log file and background jobs, with tests.

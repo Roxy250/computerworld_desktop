@@ -167,6 +167,44 @@ pub fn status_label(ui: &mut Ui, status: Status, text: &str) -> Response {
 
 /// One file in a list: name on the left, status on the right.
 pub fn file_row(ui: &mut Ui, name: &str, status: Status, note: &str) {
+    row(ui, name, status, note, None);
+}
+
+/// `file_row` with a dustbin at the end. Returns true when it is clicked.
+pub fn removable_file_row(ui: &mut Ui, name: &str, status: Status, note: &str) -> bool {
+    let mut removed = false;
+    row(ui, name, status, note, Some(&mut removed));
+    removed
+}
+
+/// A small button with a drawn dustbin.
+fn dustbin_button(ui: &mut Ui) -> Response {
+    let palette = current_palette(ui);
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(tokens::ROW_HEIGHT), Sense::click());
+    let color = if response.hovered() {
+        palette.error
+    } else {
+        palette.muted
+    };
+    let stroke = Stroke::new(1.3, color);
+    let at = |x: f32, y: f32| rect.center() + egui::vec2(x, y);
+    let painter = ui.painter();
+    // Lid and handle, then the body with two ribs.
+    painter.line_segment([at(-7.0, -5.0), at(7.0, -5.0)], stroke);
+    painter.line_segment([at(-2.5, -7.5), at(2.5, -7.5)], stroke);
+    for (from, to) in [
+        (at(-5.0, -5.0), at(-4.0, 7.0)),
+        (at(-4.0, 7.0), at(4.0, 7.0)),
+        (at(4.0, 7.0), at(5.0, -5.0)),
+        (at(-1.5, -2.0), at(-1.5, 4.0)),
+        (at(1.5, -2.0), at(1.5, 4.0)),
+    ] {
+        painter.line_segment([from, to], stroke);
+    }
+    response.on_hover_text("Remove")
+}
+
+fn row(ui: &mut Ui, name: &str, status: Status, note: &str, removed: Option<&mut bool>) {
     let palette = current_palette(ui);
     let (row_rect, _) = ui.allocate_exact_size(
         Vec2::new(ui.available_width(), tokens::ROW_HEIGHT),
@@ -188,6 +226,9 @@ pub fn file_row(ui: &mut Ui, name: &str, status: Status, note: &str) {
         child_ui.with_layout(
             egui::Layout::right_to_left(egui::Align::Center),
             |right_ui| {
+                if let Some(removed) = removed {
+                    *removed = dustbin_button(right_ui).clicked();
+                }
                 status_label(right_ui, status, note);
             },
         );

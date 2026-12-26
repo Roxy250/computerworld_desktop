@@ -53,5 +53,8 @@ show errors and warnings only, no success messages; the bill panel stays hidden 
 one-time choices (Ayushman back page) live in Settings. A4 passport fills the page (30) shared between
 people; form photo, signature and thumb each keep their picture until saved.
 
+**Owner's requests, 26 Dec evening:** per-file remove on ID cards, passport rotation slider, long
+file names (done, waiting for the owner's check). UI redesign: proposal sent, waiting for the OK.
+
 Source scripts are kept privately in the Claude Project.
 Not checked yet: startup time and RAM on the shop PC.

@@ -7,7 +7,8 @@ use cw_print::{RgbImage, output, store};
 use cw_printui::{Choice, PrintWindow};
 use cw_ui::files::waker;
 use cw_ui::widgets::{
-    Status, drop_zone, file_row, primary_button, progress_row, secondary_button, status_label,
+    Status, drop_zone, primary_button, progress_row, removable_file_row, secondary_button,
+    status_label,
 };
 use egui::Ui;
 
@@ -120,6 +121,21 @@ impl IdCardsScreen {
                 });
             }
         }
+    }
+
+    /// Takes one file out of the list, so the sheet is made again without it.
+    fn remove(&mut self, index: usize) {
+        self.files.remove(index);
+        if self.files.is_empty() {
+            self.clear();
+            return;
+        }
+        self.built = None;
+        self.previews.clear();
+        self.building = None;
+        self.done = false;
+        self.message = None;
+        self.stale = true;
     }
 
     fn poll(&mut self, keep_days: u16) {
@@ -430,7 +446,8 @@ impl IdCardsScreen {
         if let Some((status, text)) = &self.message {
             status_label(ui, *status, text);
         }
-        for file in &self.files {
+        let mut remove = None;
+        for (index, file) in self.files.iter().enumerate() {
             let status = if file.note.is_empty() || (file.ok && file.note == "Added") {
                 Status::Ok
             } else if file.ok {
@@ -443,7 +460,14 @@ impl IdCardsScreen {
             } else {
                 &file.note
             };
-            file_row(ui, &file_name(&file.path), status, note);
+            ui.add_enabled_ui(!busy, |ui| {
+                if removable_file_row(ui, &file_name(&file.path), status, note) {
+                    remove = Some(index);
+                }
+            });
+        }
+        if let Some(index) = remove {
+            self.remove(index);
         }
         self.show_recent(ui, busy);
     }

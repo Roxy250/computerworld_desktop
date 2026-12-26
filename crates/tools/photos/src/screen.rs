@@ -10,6 +10,7 @@ use cw_printui::{Choice, PrintWindow};
 use cw_ui::widgets::{
     Status, drop_zone, primary_button, progress_row, secondary_button, status_label,
 };
+use egui::emath::Rot2;
 use egui::{Color32, Rect, Sense, Stroke, TextureHandle, Ui, pos2, vec2};
 use image::RgbImage;
 
@@ -17,7 +18,9 @@ use crate::layout::{DEFAULT_GAP, Layout};
 use crate::photo::{Crop, frame, load};
 use crate::sheet;
 
-const EDITOR_HEIGHT: f32 = 360.0;
+const EDITOR_HEIGHT: f32 = 270.0;
+/// Room kept beside a file name for the copies box and Remove.
+const LIST_BUTTONS: f32 = 170.0;
 const EXTENSIONS: [&str; 7] = ["jpg", "jpeg", "png", "webp", "bmp", "tif", "tiff"];
 
 type Loaded = Vec<(PathBuf, std::result::Result<RgbImage, String>)>;
@@ -154,6 +157,33 @@ fn waker(ctx: Option<egui::Context>) -> impl Fn() + Send + Sync + 'static {
             ctx.request_repaint();
         }
     }
+}
+
+/// Draws the framed part of a photo, turned by `angle` degrees about the frame's
+/// centre. What falls outside the photo is white, as it prints.
+fn paint_turned(
+    ui: &Ui,
+    texture: egui::TextureId,
+    rect: Rect,
+    image: egui::Vec2,
+    [left, top, width, height]: [f32; 4],
+    angle: f32,
+) {
+    let centre = vec2(left + width / 2.0, top + height / 2.0) * image;
+    let scale = rect.width() / (width * image.x);
+    let turn = Rot2::from_angle(angle.to_radians());
+    let mut mesh = egui::Mesh::with_texture(texture);
+    for (u, v) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: rect.center() + turn * ((vec2(u, v) * image - centre) * scale),
+            uv: pos2(u, v),
+            color: Color32::WHITE,
+        });
+    }
+    mesh.indices = vec![0, 1, 2, 0, 2, 3];
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 0.0, Color32::WHITE);
+    painter.add(mesh);
 }
 
 impl PassportScreen {
@@ -420,11 +450,15 @@ impl PassportScreen {
             let size = vec2(EDITOR_HEIGHT * 35.0 / 45.0, EDITOR_HEIGHT);
             let (rect, response) = ui.allocate_exact_size(size, Sense::drag());
             let pixels = photo.full.dimensions();
-            let [_, _, width, height] = frame(pixels, 35.0 / 45.0, photo.crop);
+            let image_size = vec2(pixels.0 as f32, pixels.1 as f32);
+            let [_, _, width, _] = frame(pixels, 35.0 / 45.0, photo.crop);
             if response.dragged() {
-                let moved = response.drag_delta();
-                photo.crop.x -= moved.x / size.x * width;
-                photo.crop.y -= moved.y / size.y * height;
+                // The drag is on screen, so turn it back to the photo's own directions.
+                let scale = size.x / (width * image_size.x);
+                let moved = Rot2::from_angle(-photo.crop.angle.to_radians())
+                    * (response.drag_delta() / scale);
+                photo.crop.x -= moved.x / image_size.x;
+                photo.crop.y -= moved.y / image_size.y;
             }
             if response.hovered() {
                 photo.crop.zoom *= ui.input(|i| i.zoom_delta());
@@ -434,10 +468,14 @@ impl PassportScreen {
             // Keep the centre inside, so dragging back responds at once.
             photo.crop.x = left + width / 2.0;
             photo.crop.y = top + height / 2.0;
-            let uv = Rect::from_min_size(pos2(left, top), vec2(width, height));
-            egui::Image::new((photo.texture.id(), size))
-                .uv(uv)
-                .paint_at(ui, rect);
+            paint_turned(
+                ui,
+                photo.texture.id(),
+                rect,
+                image_size,
+                [left, top, width, height],
+                photo.crop.angle,
+            );
             // Head guide: keep the face inside the oval.
             let centre = pos2(rect.center().x, rect.top() + size.y * 0.47);
             let radius = vec2(size.x * 0.28, size.y * 0.36);
@@ -449,8 +487,14 @@ impl PassportScreen {
                 ));
             }
             ui.add(egui::Slider::new(&mut photo.crop.zoom, 1.0..=4.0).text("Zoom"));
+            ui.add(
+                egui::Slider::new(&mut photo.crop.angle, -180.0..=180.0)
+                    .step_by(0.5)
+                    .suffix("°")
+                    .text("Rotate"),
+            );
             ui.horizontal(|ui| {
-                if secondary_button(ui, "Rotate").clicked() {
+                if secondary_button(ui, "Turn 90°").clicked() {
                     let rotated = image::imageops::rotate90(photo.full.as_ref());
                     photo.texture = screen_copy(&ctx, &rotated);
                     photo.full = Arc::new(rotated);
@@ -477,7 +521,15 @@ impl PassportScreen {
         ui.vertical(|ui| {
             for (index, photo) in self.photos.iter_mut().enumerate() {
                 ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.selected, index, name_of(&photo.path));
+                    // A long name is cut short so the buttons stay in view.
+                    let name = name_of(&photo.path);
+                    let width = (ui.available_width() - LIST_BUTTONS).clamp(40.0, 180.0);
+                    let button =
+                        egui::Button::selectable(self.selected == index, name.as_str()).truncate();
+                    let size = vec2(width, ui.spacing().interact_size.y);
+                    if ui.add_sized(size, button).on_hover_text(&name).clicked() {
+                        self.selected = index;
+                    }
                     let drag = egui::DragValue::new(&mut photo.copies)
                         .range(1..=60)
                         .suffix(format!(" {label}"));
