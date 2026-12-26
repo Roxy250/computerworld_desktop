@@ -37,6 +37,8 @@ pub struct SheetsScreen {
     progress: (usize, usize),
     previews: Vec<TextureHandle>,
     message: Option<(Status, String)>,
+    /// Something changed, so the preview must be made again.
+    stale: bool,
 }
 
 impl SheetsScreen {
@@ -55,8 +57,15 @@ impl SheetsScreen {
     }
 
     fn changed(&mut self) {
-        self.previews.clear();
         self.message = None;
+        // A preview still being made is out of date.
+        if matches!(self.building, Some((_, Then::Preview))) {
+            self.building = None;
+        }
+        self.stale = !self.photos.is_empty();
+        if self.photos.is_empty() {
+            self.previews.clear();
+        }
     }
 
     fn poll(&mut self, ctx: &egui::Context) {
@@ -154,7 +163,7 @@ impl SheetsScreen {
     fn show_options(&mut self, ui: &mut Ui) {
         let before = self.options.clone();
         let o = &mut self.options;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             for style in Style::ALL {
                 ui.selectable_value(&mut o.style, style, style.name());
             }
@@ -166,7 +175,7 @@ impl SheetsScreen {
                 .max_decimals(1)
                 .suffix(" mm")
         }
-        ui.horizontal(|ui| match o.style {
+        ui.horizontal_wrapped(|ui| match o.style {
             Style::Grid => {
                 ui.label("Photo");
                 ui.add(mm(&mut o.grid.0));
@@ -245,9 +254,6 @@ impl SheetsScreen {
             if primary_button(ui, "Print").clicked() {
                 chosen = Some(Then::Print);
             }
-            if secondary_button(ui, "Preview").clicked() {
-                chosen = Some(Then::Preview);
-            }
             if secondary_button(ui, "Save PDF").clicked() {
                 chosen = Some(Then::Save);
             }
@@ -256,20 +262,24 @@ impl SheetsScreen {
                 self.changed();
             }
         });
-        let Some(then) = chosen else { return };
-        if self.photos.is_empty() {
-            return;
+        if let Some(then) = chosen
+            && !self.photos.is_empty()
+        {
+            self.start(then, ui.ctx());
         }
+    }
+
+    fn start(&mut self, then: Then, ctx: &egui::Context) {
         let (options, photos) = (self.options.clone(), self.photos.clone());
         self.message = None;
         self.progress = (0, 1);
         let job = spawn(
             move |job| {
                 let data = build(&options, &photos, job)?;
-                let previews = output::previews(&data, 35.0)?;
+                let previews = output::previews(&data, 70.0)?;
                 Ok((data, previews))
             },
-            waker(ui.ctx()),
+            waker(ctx),
         );
         self.building = Some((job, then));
     }
@@ -277,7 +287,25 @@ impl SheetsScreen {
     pub fn show(&mut self, ui: &mut Ui, keep_days: u16) {
         self.poll(ui.ctx());
         self.show_print_window(ui.ctx(), keep_days);
-        let busy = self.building.is_some() || self.printing.is_some();
+        // Making the preview does not lock the screen.
+        let busy =
+            self.printing.is_some() || matches!(self.building, Some((_, Then::Print | Then::Save)));
+
+        ui.columns(2, |columns| {
+            let [left, right] = columns else { return };
+            self.show_controls(left, busy);
+            if self.building.is_some() {
+                right.spinner();
+            }
+            cw_ui::preview::pages(right, &self.previews);
+        });
+        if self.stale && !busy && !ui.input(|i| i.pointer.any_down()) {
+            self.stale = false;
+            self.start(Then::Preview, ui.ctx());
+        }
+    }
+
+    fn show_controls(&mut self, ui: &mut Ui, busy: bool) {
         ui.add_enabled_ui(!busy, |ui| self.show_options(ui));
         if !busy {
             self.add(dropped(ui));
@@ -301,10 +329,5 @@ impl SheetsScreen {
         if let Some((status, text)) = &self.message {
             status_label(ui, *status, text);
         }
-        ui.horizontal_wrapped(|ui| {
-            for page in &self.previews {
-                ui.image((page.id(), page.resolution_vec2()));
-            }
-        });
     }
 }

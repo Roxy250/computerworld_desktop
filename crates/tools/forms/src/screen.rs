@@ -63,7 +63,16 @@ struct Finished {
     preview: RgbImage,
 }
 
+/// What a tab keeps while another one is open.
+#[derive(Default)]
+struct Held {
+    source: Option<Source>,
+    selection: Option<Selection>,
+    result: Option<(Choice, Shown)>,
+}
+
 pub struct FormsScreen {
+    held: [Held; 3],
     kind: usize,
     specs: [Spec; 3],
     strength: f32,
@@ -80,6 +89,7 @@ pub struct FormsScreen {
 impl Default for FormsScreen {
     fn default() -> Self {
         Self {
+            held: Default::default(),
             kind: 1,
             specs: DEFAULTS,
             strength: 0.4,
@@ -192,15 +202,40 @@ impl FormsScreen {
         self.working = Some((job, choice));
     }
 
+    /// Puts this tab's picture away and takes out the other tab's.
+    fn switch(&mut self, to: usize) {
+        let from = self.kind.min(2);
+        self.held[from] = Held {
+            source: self.source.take(),
+            selection: self.selection,
+            result: self.result.take(),
+        };
+        let held = std::mem::take(&mut self.held[to.min(2)]);
+        self.source = held.source;
+        self.selection = held.selection;
+        self.result = held.result;
+        self.kind = to;
+        self.working = None;
+        self.drag_from = None;
+        self.message = None;
+    }
+
     fn show_options(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            for (index, kind) in Kind::ALL.into_iter().enumerate() {
-                ui.selectable_value(&mut self.kind, index, kind.name());
-            }
+        let mut chosen = self.kind;
+        // A picture still loading belongs to the tab that asked for it.
+        ui.add_enabled_ui(self.loading.is_none(), |ui| {
+            ui.horizontal(|ui| {
+                for (index, kind) in Kind::ALL.into_iter().enumerate() {
+                    ui.selectable_value(&mut chosen, index, kind.name());
+                }
+            });
         });
+        if chosen != self.kind {
+            self.switch(chosen);
+        }
         let index = self.kind.min(2);
         let spec = &mut self.specs[index];
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             ui.label("Width");
             ui.add(
                 egui::DragValue::new(&mut spec.width)
@@ -285,10 +320,16 @@ impl FormsScreen {
         };
         let saved = check_not_original(&to, std::slice::from_ref(&source.path))
             .and_then(|()| Ok(std::fs::write(&to, data)?));
-        self.message = Some(match saved {
-            Ok(()) => (Status::Ok, format!("Saved {}", to.display())),
-            Err(e) => (Status::Error, format!("Could not save: {e}")),
-        });
+        match saved {
+            // Done with this picture; the other tabs keep theirs.
+            Ok(()) => {
+                self.source = None;
+                self.selection = None;
+                self.result = None;
+                self.message = None;
+            }
+            Err(e) => self.message = Some((Status::Error, format!("Could not save: {e}"))),
+        }
     }
 
     fn show_result(&mut self, ui: &mut Ui) {
@@ -296,10 +337,10 @@ impl FormsScreen {
         let mut save = false;
         ui.vertical(|ui| match &self.result {
             Some((made, Ok((data, preview)))) => {
-                // Actual pixels, as the form will show it.
-                let size = preview.resolution_vec2()
-                    * (VIEW / preview.resolution_vec2().max_elem()).min(1.0);
-                ui.image((preview.id(), size));
+                // Enlarged so it can be checked, but not so far that it blurs.
+                let size = preview.resolution_vec2();
+                let scale = (ui.available_width() / size.x).min(VIEW / size.y).min(3.0);
+                ui.image((preview.id(), size * scale));
                 ui.label(format!(
                     "{} x {} px, {:.1} KB",
                     made.spec.width,
@@ -325,6 +366,16 @@ impl FormsScreen {
     pub fn show(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         self.poll(&ctx);
+        ui.columns(2, |columns| {
+            let [left, right] = columns else { return };
+            self.show_controls(left, &ctx);
+            if self.source.is_some() {
+                self.show_result(right);
+            }
+        });
+    }
+
+    fn show_controls(&mut self, ui: &mut Ui, ctx: &egui::Context) {
         self.show_options(ui);
         let mut files = dropped(ui);
         if self.source.is_none() {
@@ -332,7 +383,7 @@ impl FormsScreen {
                 files.extend(pick_files("Pictures", &KINDS));
             }
         } else {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if secondary_button(ui, "Another picture").clicked() {
                     files.extend(pick_files("Pictures", &KINDS));
                 }
@@ -340,7 +391,7 @@ impl FormsScreen {
                     && let Some(source) = self.source.take()
                 {
                     let turned = image::imageops::rotate90(source.picture.as_ref());
-                    self.set_source(source.path, turned, &ctx);
+                    self.set_source(source.path, turned, ctx);
                 }
                 if secondary_button(ui, "Whole picture").clicked() {
                     self.selection = None;
@@ -349,16 +400,10 @@ impl FormsScreen {
             });
         }
         if let Some(path) = files.into_iter().next() {
-            self.open(path, &ctx);
+            self.open(path, ctx);
         }
-        self.refresh(&ctx);
-        if self.source.is_some() {
-            ui.horizontal_top(|ui| {
-                self.show_original(ui);
-                ui.add_space(cw_ui::tokens::SPACE * 2.0);
-                self.show_result(ui);
-            });
-        }
+        self.refresh(ctx);
+        self.show_original(ui);
         if let Some((status, text)) = &self.message {
             status_label(ui, *status, text);
         }

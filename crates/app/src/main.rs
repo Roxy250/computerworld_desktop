@@ -151,37 +151,10 @@ impl App {
             });
     }
 
-    fn show_bill_panel(&self, ui: &mut egui::Ui) {
-        if !self.settings.bill_panel_visible {
-            return;
-        }
-
-        egui::Panel::right("current_bill")
-            .exact_size(cw_ui::tokens::BILL_PANEL_WIDTH)
-            .resizable(false)
-            .show(ui, |ui| {
-                ui.heading("Current bill");
-                ui.separator();
-                ui.label("No bill is open yet.");
-                ui.label("Bill details will appear here.");
-            });
-    }
-
     fn show_header(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("header").show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.heading(self.page.title());
-                ui.separator();
-
-                let bill_action = if self.settings.bill_panel_visible {
-                    "Hide bill"
-                } else {
-                    "Show bill"
-                };
-
-                if ui.button(bill_action).clicked() {
-                    self.settings.bill_panel_visible = !self.settings.bill_panel_visible;
-                }
             });
         });
     }
@@ -272,6 +245,8 @@ impl App {
     fn show_settings(&mut self, ui: &mut egui::Ui) {
         self.show_print_settings(ui);
         self.show_media_settings(ui);
+        ui.heading("ID cards");
+        self.id_cards.back_page_setting(ui);
         ui.heading("Appearance");
 
         ui.horizontal(|ui| {
@@ -316,7 +291,6 @@ impl eframe::App for App {
 
         // Side panels first, so they run the full height of the window.
         self.show_sidebar(ui);
-        self.show_bill_panel(ui);
         self.show_header(ui);
 
         egui::CentralPanel::default().show(ui, |ui| {

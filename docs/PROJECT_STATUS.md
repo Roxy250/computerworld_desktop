@@ -48,5 +48,10 @@ names, and replaced the Windows print dialog with an in-app print window with pr
 (`crates/printui`). Print window not yet tried on a real printer. **Open: the app froze once with one
 CPU core busy; cause not found, waiting for the owner to say what was running.**
 
+**Owner's feedback, 26 Dec (rules for every screen):** preview appears by itself on the right half;
+show errors and warnings only, no success messages; the bill panel stays hidden until billing is built;
+one-time choices (Ayushman back page) live in Settings. A4 passport fills the page (30) shared between
+people; form photo, signature and thumb each keep their picture until saved.
+
 Source scripts are kept privately in the Claude Project.
 Not checked yet: startup time and RAM on the shop PC.

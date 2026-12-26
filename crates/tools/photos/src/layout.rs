@@ -49,7 +49,7 @@ impl Layout {
             Self::Passport => 8,
             Self::Stamp => 18,
             Self::Combo => 1,
-            Self::A4 => 5,
+            Self::A4 => 30,
         }
     }
 
@@ -71,6 +71,14 @@ impl Layout {
             _ => (PASSPORT, 4, 2),
         }
     }
+}
+
+/// `total` places shared between `people` as evenly as possible: 30 between
+/// four is 8, 8, 7, 7.
+pub fn shared(total: usize, people: usize) -> Vec<u32> {
+    (0..people)
+        .map(|i| (total / people + usize::from(i < total % people)).max(1) as u32)
+        .collect()
 }
 
 /// One list of slots per page. `copies` has one entry per photo.
@@ -148,6 +156,13 @@ fn combo(copies: &[u32], gap: f32) -> Vec<Vec<Slot>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn places_are_shared_evenly() {
+        assert_eq!(shared(30, 2), [15, 15]);
+        assert_eq!(shared(30, 4), [8, 8, 7, 7]);
+        assert_eq!(shared(30, 40).iter().sum::<u32>(), 40);
+    }
 
     #[test]
     fn page_capacity_matches_the_python_tool() {

@@ -124,12 +124,10 @@ pub fn run(mut files: Vec<PathBuf>, job: &JobContext) -> Result<Report> {
 
     let mut sheet = Sheet::new(A4_WIDTH, A4_HEIGHT);
     lay_out(&mut sheet, &cards);
-    let pages = sheet.page_count();
     Ok(Report {
         files: results,
         pdf: Some(sheet.finish()?),
         name: OUTPUT_NAME.to_owned(),
-        pages,
         previews: Vec::new(),
     })
 }

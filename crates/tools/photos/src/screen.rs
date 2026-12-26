@@ -41,7 +41,6 @@ struct Photo {
 
 struct Built {
     data: Arc<Vec<u8>>,
-    pages: usize,
 }
 
 pub struct PassportScreen {
@@ -61,6 +60,10 @@ pub struct PassportScreen {
     message: Option<(Status, String)>,
     wake: Option<egui::Context>,
     tidied: Option<(Instant, u16)>,
+    /// Something changed, so the preview must be made again.
+    stale: bool,
+    /// The user typed their own A4 copies, so they are not shared out again.
+    own_copies: bool,
 }
 
 impl Default for PassportScreen {
@@ -81,6 +84,8 @@ impl Default for PassportScreen {
             message: None,
             wake: None,
             tidied: None,
+            stale: false,
+            own_copies: false,
         }
     }
 }
@@ -165,15 +170,37 @@ impl PassportScreen {
 
     fn changed(&mut self) {
         self.built = None;
-        self.previews.clear();
         self.message = None;
         self.done = false;
+        // A preview still being made is out of date.
+        if matches!(self.building, Some((_, Then::Preview))) {
+            self.building = None;
+        }
+        self.stale = !self.photos.is_empty();
+        if self.photos.is_empty() {
+            self.previews.clear();
+        }
     }
 
     fn clear(&mut self) {
         self.photos.clear();
         self.selected = 0;
+        self.own_copies = false;
         self.changed();
+    }
+
+    /// Fills the A4 page, sharing its places between the people.
+    fn share_page(&mut self) {
+        if self.layout != Layout::A4 || self.own_copies || self.photos.is_empty() {
+            return;
+        }
+        let places = crate::layout::arrange(Layout::A4, &[1000], self.gap)
+            .first()
+            .map_or(30, Vec::len);
+        let shares = crate::layout::shared(places, self.photos.len());
+        for (photo, share) in self.photos.iter_mut().zip(shares) {
+            photo.copies = share;
+        }
     }
 
     fn add(&mut self, paths: Vec<PathBuf>) {
@@ -267,32 +294,24 @@ impl PassportScreen {
                 }
             }
         }
+        self.share_page();
+        self.stale = !self.photos.is_empty();
     }
 
     fn sheet_built(&mut self, data: Vec<u8>, previews: &[RgbImage], then: Then) {
         let Some(ctx) = self.wake.clone() else { return };
         self.previews = previews.iter().map(|p| texture(&ctx, p)).collect();
-        let copies: Vec<u32> = self.photos.iter().map(|p| p.copies).collect();
-        let pages = crate::layout::arrange(self.layout, &copies, self.gap).len();
         self.built = Some(Built {
             data: Arc::new(data),
-            pages,
         });
         self.finish(then);
     }
 
     fn finish(&mut self, then: Then) {
         let Some(built) = &self.built else { return };
-        let (data, pages) = (built.data.clone(), built.pages);
+        let data = built.data.clone();
         match then {
-            Then::Preview => {
-                let paper = if self.layout == Layout::A4 {
-                    "A4"
-                } else {
-                    "4x6"
-                };
-                self.message = Some((Status::Ok, format!("{pages} page(s) of {paper} paper")));
-            }
+            Then::Preview => {}
             Then::Print => self.print(data, Some("Passport.pdf")),
             Then::Save => {
                 if let Some(to) = pick_save() {
@@ -356,8 +375,7 @@ impl PassportScreen {
         let job = spawn(
             move |job| {
                 let data = sheet::build(layout, gap, &photos, job)?;
-                let dpi = if layout == Layout::A4 { 40.0 } else { 70.0 };
-                let previews = output::previews(&data, dpi)?;
+                let previews = output::previews(&data, 70.0)?;
                 Ok((data, previews))
             },
             waker(self.wake.clone()),
@@ -367,24 +385,25 @@ impl PassportScreen {
 
     fn show_options(&mut self, ui: &mut Ui) {
         let before = (self.layout, self.gap);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             for layout in Layout::ALL {
                 ui.selectable_value(&mut self.layout, layout, layout.name());
             }
-            ui.separator();
-            ui.add(
-                egui::Slider::new(&mut self.gap, 0.0..=self.layout.max_gap())
-                    .step_by(0.5)
-                    .text("Gap mm"),
-            );
         });
+        ui.add(
+            egui::Slider::new(&mut self.gap, 0.0..=self.layout.max_gap())
+                .step_by(0.5)
+                .text("Gap mm"),
+        );
         if self.layout != before.0 {
+            self.own_copies = false;
             self.gap = self.gap.min(self.layout.max_gap());
             for photo in &mut self.photos {
                 photo.copies = self.layout.default_copies();
             }
         }
         if (self.layout, self.gap) != before {
+            self.share_page();
             self.changed();
         }
     }
@@ -454,7 +473,7 @@ impl PassportScreen {
         } else {
             "copies"
         };
-        let (mut remove, mut edited) = (None, false);
+        let (mut remove, mut edited, mut own) = (None, false, false);
         ui.vertical(|ui| {
             for (index, photo) in self.photos.iter_mut().enumerate() {
                 ui.horizontal(|ui| {
@@ -462,7 +481,10 @@ impl PassportScreen {
                     let drag = egui::DragValue::new(&mut photo.copies)
                         .range(1..=60)
                         .suffix(format!(" {label}"));
-                    edited |= ui.add(drag).changed();
+                    if ui.add(drag).changed() {
+                        edited = true;
+                        own = true;
+                    }
                     if secondary_button(ui, "Remove").clicked() {
                         remove = Some(index);
                     }
@@ -472,6 +494,18 @@ impl PassportScreen {
         if let Some(index) = remove {
             self.photos.remove(index);
             self.selected = self.selected.min(self.photos.len().saturating_sub(1));
+            edited = true;
+        }
+        self.own_copies |= own;
+        if remove.is_some() {
+            self.share_page();
+        }
+        if self.layout == Layout::A4
+            && self.own_copies
+            && secondary_button(ui, "Share equally").clicked()
+        {
+            self.own_copies = false;
+            self.share_page();
             edited = true;
         }
         if edited {
@@ -484,9 +518,6 @@ impl PassportScreen {
         ui.horizontal(|ui| {
             if primary_button(ui, "Print").clicked() {
                 chosen = Some(Then::Print);
-            }
-            if secondary_button(ui, "Preview").clicked() {
-                chosen = Some(Then::Preview);
             }
             if secondary_button(ui, "Save PDF").clicked() {
                 chosen = Some(Then::Save);
@@ -538,8 +569,27 @@ impl PassportScreen {
         self.wake = Some(ui.ctx().clone());
         self.poll();
         self.show_print_window(ui.ctx(), keep_days);
-        let busy = self.loading.is_some() || self.building.is_some() || self.printing.is_some();
+        // Making the preview does not lock the screen.
+        let busy = self.loading.is_some()
+            || self.printing.is_some()
+            || matches!(self.building, Some((_, Then::Print | Then::Save)));
 
+        ui.columns(2, |columns| {
+            let [left, right] = columns else { return };
+            self.show_controls(left, busy);
+            if self.building.is_some() {
+                right.spinner();
+            }
+            cw_ui::preview::pages(right, &self.previews);
+        });
+        // Not while a photo is being dragged.
+        if self.stale && !busy && !ui.input(|i| i.pointer.any_down()) {
+            self.stale = false;
+            self.build(Then::Preview);
+        }
+    }
+
+    fn show_controls(&mut self, ui: &mut Ui, busy: bool) {
         ui.strong("Passport photos");
         ui.add_enabled_ui(!busy, |ui| self.show_options(ui));
         if !busy {
@@ -580,13 +630,6 @@ impl PassportScreen {
         }
         if let Some((status, text)) = &self.message {
             status_label(ui, *status, text);
-        }
-        if !self.previews.is_empty() {
-            ui.horizontal_wrapped(|ui| {
-                for page in &self.previews {
-                    ui.image((page.id(), page.resolution_vec2()));
-                }
-            });
         }
         self.show_recent(ui, busy);
     }

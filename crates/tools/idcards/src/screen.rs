@@ -58,6 +58,9 @@ pub struct IdCardsScreen {
     wake: Option<egui::Context>,
     /// Small picture of the kept back page.
     back_page: Option<egui::TextureHandle>,
+    back_error: Option<String>,
+    /// The list changed, so the preview must be made again.
+    stale: bool,
 }
 
 fn is_pdf(path: &Path) -> bool {
@@ -68,14 +71,6 @@ fn is_pdf(path: &Path) -> bool {
 /// Where an image chosen in the app is kept.
 fn saved_back_page() -> PathBuf {
     cw_core::data_dir().join("assets").join(BACK_PAGE_NAME)
-}
-
-fn is_picture(path: &Path) -> bool {
-    path.extension().is_some_and(|e| {
-        ["png", "jpg", "jpeg"]
-            .iter()
-            .any(|known| e.eq_ignore_ascii_case(known))
-    })
 }
 
 fn texture(ctx: &egui::Context, picture: &RgbImage) -> egui::TextureHandle {
@@ -102,6 +97,8 @@ impl IdCardsScreen {
         self.files.clear();
         self.built = None;
         self.previews.clear();
+        self.building = None;
+        self.stale = false;
         self.done = false;
         self.message = None;
     }
@@ -115,6 +112,8 @@ impl IdCardsScreen {
                 // The sheet no longer matches the list.
                 self.built = None;
                 self.previews.clear();
+                self.building = None;
+                self.stale = true;
                 self.files.push(FileResult {
                     path,
                     ..FileResult::default()
@@ -174,17 +173,15 @@ impl IdCardsScreen {
             ),
         });
         if failed > 0 {
-            // Never print part of a batch without the user saying so.
+            // Never print part of a batch without the user knowing.
             self.message = Some((
                 Status::Warn,
-                format!("{failed} file(s) failed. Press the button again to use the other {good}."),
+                format!(
+                    "{failed} file(s) failed and are left out. The sheet has the other {good}."
+                ),
             ));
             return;
         }
-        self.message = Some((
-            Status::Ok,
-            format!("{good} card(s) on {} page(s)", report.pages),
-        ));
         self.finish(then, keep_days);
     }
 
@@ -260,7 +257,7 @@ impl IdCardsScreen {
                     Some(kind) => cards::run(kind, files, Some(saved_back_page()), job),
                 }?;
                 if let Some(data) = &report.pdf {
-                    report.previews = output::previews(data, 50.0)?;
+                    report.previews = output::previews(data, 70.0)?;
                 }
                 Ok(report)
             },
@@ -276,17 +273,20 @@ impl IdCardsScreen {
     fn set_back_page(&mut self, file: &Path) {
         match keep_back_page(file, &saved_back_page()) {
             Ok(()) => {
-                // A sheet built without it must be built again.
+                self.back_page = None;
+                self.back_error = None;
+                // A sheet built with the old picture must be built again.
                 self.built = None;
                 self.previews.clear();
-                self.back_page = None;
-                self.message = Some((Status::Ok, "Back page saved".to_owned()));
+                self.building = None;
+                self.stale = self.kind == Some(Kind::Ayushman) && !self.files.is_empty();
             }
-            Err(e) => self.message = Some((Status::Error, e)),
+            Err(e) => self.back_error = Some(e),
         }
     }
 
-    fn show_back_page(&mut self, ui: &mut Ui) {
+    /// The Ayushman back page, chosen once on the Settings page.
+    pub fn back_page_setting(&mut self, ui: &mut Ui) {
         if self.back_page.is_none()
             && let Ok(picture) = image::open(saved_back_page())
         {
@@ -294,21 +294,19 @@ impl IdCardsScreen {
             self.back_page = Some(texture(ui.ctx(), &small));
         }
         ui.horizontal(|ui| {
-            match &self.back_page {
-                Some(page) => {
-                    ui.label("Back page:");
-                    ui.image((page.id(), page.resolution_vec2() * 0.6));
-                }
-                None => {
-                    ui.label("Two-page cards need the back page image (click or drop it).");
-                }
+            ui.label("Ayushman back page");
+            if let Some(page) = &self.back_page {
+                ui.image((page.id(), page.resolution_vec2() * 0.6));
             }
-            if secondary_button(ui, "Choose back page").clicked()
+            if secondary_button(ui, "Choose").clicked()
                 && let Some(file) = pick_image()
             {
                 self.set_back_page(&file);
             }
         });
+        if let Some(error) = &self.back_error {
+            status_label(ui, Status::Error, error);
+        }
     }
 
     fn show_tabs(&mut self, ui: &mut Ui, busy: bool) {
@@ -324,12 +322,8 @@ impl IdCardsScreen {
         if self.kind != before {
             self.clear();
         }
-        match self.kind {
-            None => {
-                ui.label("Name each PDF as its password, for example GLEN1998.pdf.");
-            }
-            Some(Kind::Ayushman) => self.show_back_page(ui),
-            Some(_) => {}
+        if self.kind.is_none() {
+            ui.label("Name each PDF as its password, for example GLEN1998.pdf.");
         }
     }
 
@@ -338,9 +332,6 @@ impl IdCardsScreen {
         ui.horizontal(|ui| {
             if primary_button(ui, "Print").clicked() {
                 chosen = Some(Then::Print);
-            }
-            if secondary_button(ui, "Preview").clicked() {
-                chosen = Some(Then::Preview);
             }
             if secondary_button(ui, "Save PDF").clicked() {
                 chosen = Some(Then::Save);
@@ -389,8 +380,25 @@ impl IdCardsScreen {
         self.wake = Some(ui.ctx().clone());
         self.poll(keep_days);
         self.show_print_window(ui.ctx());
-        let busy = self.building.is_some() || self.printing.is_some();
+        // Making the preview does not lock the screen.
+        let busy =
+            self.printing.is_some() || matches!(self.building, Some((_, Then::Print | Then::Save)));
 
+        ui.columns(2, |columns| {
+            let [left, right] = columns else { return };
+            self.show_controls(left, keep_days, busy);
+            if self.building.is_some() {
+                right.spinner();
+            }
+            cw_ui::preview::pages(right, &self.previews);
+        });
+        if self.stale && !busy {
+            self.stale = false;
+            self.build(Then::Preview);
+        }
+    }
+
+    fn show_controls(&mut self, ui: &mut Ui, keep_days: u16, busy: bool) {
         self.show_tabs(ui, busy);
         if !busy {
             let dropped: Vec<PathBuf> = ui.input(|i| {
@@ -400,11 +408,6 @@ impl IdCardsScreen {
                     .map(|f| f.path().to_path_buf())
                     .collect()
             });
-            if self.kind == Some(Kind::Ayushman)
-                && let Some(file) = dropped.iter().find(|p| is_picture(p))
-            {
-                self.set_back_page(file);
-            }
             self.add(dropped);
             if drop_zone(ui, "Drop PDFs here, or click to choose").clicked() {
                 self.add(pick_pdfs());
@@ -426,13 +429,6 @@ impl IdCardsScreen {
 
         if let Some((status, text)) = &self.message {
             status_label(ui, *status, text);
-        }
-        if !self.previews.is_empty() {
-            ui.horizontal(|ui| {
-                for page in &self.previews {
-                    ui.image((page.id(), page.resolution_vec2() * 0.8));
-                }
-            });
         }
         for file in &self.files {
             let status = if file.note.is_empty() || (file.ok && file.note == "Added") {

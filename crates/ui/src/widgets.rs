@@ -148,8 +148,12 @@ pub fn secondary_button(ui: &mut Ui, text: &str) -> Response {
     response
 }
 
-/// Coloured text with a symbol, so status does not depend on colour alone.
+/// Warnings and errors as coloured text with a symbol, so status does not depend on colour alone.
 pub fn status_label(ui: &mut Ui, status: Status, text: &str) -> Response {
+    // Only problems are shown; success needs no message.
+    if status == Status::Ok {
+        return ui.allocate_response(Vec2::ZERO, Sense::hover());
+    }
     let palette = current_palette(ui);
     let color = status_color(palette, status);
     let symbol = status_symbol(status);

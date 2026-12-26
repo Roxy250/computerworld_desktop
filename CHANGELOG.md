@@ -25,3 +25,6 @@
 - Fixed: paste did not work in text boxes.
 - ID card PDFs have clearer names.
 - Ayushman back page: can be dropped on the window, is shown once chosen, and the sheet is rebuilt after changing it.
+- Previews appear by themselves on the right half; only errors and warnings are shown.
+- Bill panel hidden until billing is built. Ayushman back page moved to Settings.
+- A4 passport fills the page, shared between people (changeable). Form photo and signature keep their pictures.

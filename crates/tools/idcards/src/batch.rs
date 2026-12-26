@@ -18,7 +18,6 @@ pub struct Report {
     pub pdf: Option<Vec<u8>>,
     /// Suggested file name.
     pub name: String,
-    pub pages: usize,
     /// Small pictures of the pages, for the preview.
     pub previews: Vec<RgbImage>,
 }
@@ -29,7 +28,6 @@ impl Report {
             files,
             pdf: None,
             name: String::new(),
-            pages: 0,
             previews: Vec::new(),
         }
     }

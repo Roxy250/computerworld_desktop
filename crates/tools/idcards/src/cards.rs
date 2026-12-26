@@ -131,7 +131,7 @@ fn extract(kind: Kind, pdf: &RasterPdf, back_page: Option<&Path>) -> Result<(Rgb
                 )
             } else {
                 let path = back_page
-                    .ok_or_else(|| invalid("Needs the back page image: choose it above"))?;
+                    .ok_or_else(|| invalid("Needs the back page image: choose it in Settings"))?;
                 let back = image::open(path)
                     .map_err(|_| invalid("The back page image could not be read"))?;
                 (
@@ -258,12 +258,10 @@ pub fn run(
     // A4 as 2480 x 3508 units.
     let mut sheet = Sheet::new(595.2, 841.92);
     lay_out(&mut sheet, &layout, &cards);
-    let pages = sheet.page_count();
     Ok(Report {
         files: results,
         pdf: Some(sheet.finish()?),
         name: kind.output_name(),
-        pages,
         previews: Vec::new(),
     })
 }

@@ -6,12 +6,14 @@ use std::sync::Arc;
 use cw_core::files::{check_not_original, extension, name, natural_order, write_new};
 use cw_core::jobs::{JobHandle, JobUpdate, spawn};
 use cw_print::output;
+use cw_print::picture::{load, on_white};
 use cw_printui::{Choice, PrintWindow};
 use cw_ui::files::{dropped, pick_files, pick_folder, pick_save, waker};
 use cw_ui::widgets::{
     Status, drop_zone, primary_button, progress_row, secondary_button, status_label,
 };
-use egui::Ui;
+use egui::{TextureHandle, Ui};
+use image::RgbImage;
 
 use crate::options::{Kind, Options};
 use crate::run::{Action, Done, run};
@@ -29,6 +31,11 @@ struct Tool {
     print_window: Option<PrintWindow>,
     progress: (usize, usize),
     messages: Vec<(Status, String)>,
+    /// The result is being drawn for the right half.
+    drawing: Option<JobHandle<Vec<RgbImage>>>,
+    previews: Vec<TextureHandle>,
+    /// Already run for this list, so a failure is not retried without end.
+    tried: Option<Action>,
 }
 
 impl Tool {
@@ -40,6 +47,9 @@ impl Tool {
         self.outputs.clear();
         self.messages.clear();
         self.made = None;
+        self.drawing = None;
+        self.previews.clear();
+        self.tried = None;
     }
 
     fn add(&mut self, kind: Kind, paths: Vec<PathBuf>) {
@@ -60,7 +70,40 @@ impl Tool {
         }
     }
 
-    fn poll(&mut self) {
+    fn draw(&mut self, ctx: &egui::Context) {
+        let Some(first) = self.outputs.first() else {
+            return;
+        };
+        let (data, pdf) = (first.data.clone(), first.name.ends_with(".pdf"));
+        self.drawing = Some(spawn(
+            move |_| {
+                if pdf {
+                    output::previews(&data, 70.0)
+                } else {
+                    Ok(vec![on_white(&load(&data)?.picture)])
+                }
+            },
+            waker(ctx),
+        ));
+    }
+
+    fn poll(&mut self, ctx: &egui::Context) {
+        while let Some(update) = self.drawing.as_ref().and_then(JobHandle::try_next) {
+            if let JobUpdate::Finished(result) = update {
+                self.drawing = None;
+                // A result that cannot be drawn can still be saved.
+                self.previews = result
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|p| {
+                        let size = [p.width() as usize, p.height() as usize];
+                        let image = egui::ColorImage::from_rgb(size, p.as_raw());
+                        ctx.load_texture("result", image, egui::TextureOptions::LINEAR)
+                    })
+                    .collect();
+            }
+        }
+        let mut finished = false;
         while let Some(update) = self.job.as_ref().and_then(JobHandle::try_next) {
             match update {
                 JobUpdate::Progress { done, total } => self.progress = (done, total),
@@ -69,6 +112,7 @@ impl Tool {
                     match result {
                         Ok(done) => {
                             self.outputs = done.outputs;
+                            finished = true;
                             self.messages
                                 .extend(done.failed.into_iter().map(|f| (Status::Error, f)));
                         }
@@ -92,11 +136,15 @@ impl Tool {
                 }
             }
         }
+        if finished {
+            self.draw(ctx);
+        }
     }
 
     fn start(&mut self, action: Action, ctx: &egui::Context) {
         self.changed();
         self.made = Some(action);
+        self.tried = Some(action);
         self.progress = (0, self.files.len());
         let files = self.files.clone();
         self.job = Some(spawn(move |job| run(action, &files, job), waker(ctx)));
@@ -239,7 +287,7 @@ pub struct ConverterScreen {
 impl ConverterScreen {
     pub fn show(&mut self, ui: &mut Ui) {
         for tool in &mut self.tools {
-            tool.poll();
+            tool.poll(ui.ctx());
             tool.show_print_window(ui.ctx());
         }
         ui.horizontal(|ui| {
@@ -252,9 +300,21 @@ impl ConverterScreen {
         let Some(tool) = self.tools.get_mut(self.selected) else {
             return;
         };
+        let options = &mut self.options;
+        ui.columns(2, |columns| {
+            let [left, right] = columns else { return };
+            tool.show(left, options, kind);
+            cw_ui::preview::pages(right, &tool.previews);
+        });
+    }
+}
+
+impl Tool {
+    fn show(&mut self, ui: &mut Ui, options: &mut Options, kind: Kind) {
+        let tool = self;
         let busy = tool.busy();
-        ui.add_enabled_ui(!busy, |ui| self.options.show(ui, kind));
-        let action = self.options.action(kind);
+        ui.add_enabled_ui(!busy, |ui| options.show(ui, kind));
+        let action = options.action(kind);
         if !busy && tool.made.is_some_and(|made| made != action) {
             tool.changed();
         }
@@ -266,6 +326,9 @@ impl ConverterScreen {
             }
         }
         ui.add_enabled_ui(!busy, |ui| tool.show_files(ui, kind == Kind::ToPdf));
+        if kind == Kind::ToPdf && !busy && tool.tried != Some(action) && !tool.files.is_empty() {
+            tool.start(action, ui.ctx());
+        }
 
         if busy {
             if progress_row(ui, tool.progress.0, tool.progress.1) {
