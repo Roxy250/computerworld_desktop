@@ -24,3 +24,4 @@
 - Print window with page preview, printer choice, copies, colour or black, and printer settings.
 - Fixed: paste did not work in text boxes.
 - ID card PDFs have clearer names.
+- Ayushman back page: can be dropped on the window, is shown once chosen, and the sheet is rebuilt after changing it.

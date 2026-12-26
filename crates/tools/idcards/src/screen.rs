@@ -56,6 +56,8 @@ pub struct IdCardsScreen {
     tidied: Option<(Instant, u16)>,
     /// Lets background jobs ask for a repaint.
     wake: Option<egui::Context>,
+    /// Small picture of the kept back page.
+    back_page: Option<egui::TextureHandle>,
 }
 
 fn is_pdf(path: &Path) -> bool {
@@ -66,6 +68,14 @@ fn is_pdf(path: &Path) -> bool {
 /// Where an image chosen in the app is kept.
 fn saved_back_page() -> PathBuf {
     cw_core::data_dir().join("assets").join(BACK_PAGE_NAME)
+}
+
+fn is_picture(path: &Path) -> bool {
+    path.extension().is_some_and(|e| {
+        ["png", "jpg", "jpeg"]
+            .iter()
+            .any(|known| e.eq_ignore_ascii_case(known))
+    })
 }
 
 fn texture(ctx: &egui::Context, picture: &RgbImage) -> egui::TextureHandle {
@@ -263,6 +273,44 @@ impl IdCardsScreen {
         self.building = Some((job, then));
     }
 
+    fn set_back_page(&mut self, file: &Path) {
+        match keep_back_page(file, &saved_back_page()) {
+            Ok(()) => {
+                // A sheet built without it must be built again.
+                self.built = None;
+                self.previews.clear();
+                self.back_page = None;
+                self.message = Some((Status::Ok, "Back page saved".to_owned()));
+            }
+            Err(e) => self.message = Some((Status::Error, e)),
+        }
+    }
+
+    fn show_back_page(&mut self, ui: &mut Ui) {
+        if self.back_page.is_none()
+            && let Ok(picture) = image::open(saved_back_page())
+        {
+            let small = picture.thumbnail(240, 150).to_rgb8();
+            self.back_page = Some(texture(ui.ctx(), &small));
+        }
+        ui.horizontal(|ui| {
+            match &self.back_page {
+                Some(page) => {
+                    ui.label("Back page:");
+                    ui.image((page.id(), page.resolution_vec2() * 0.6));
+                }
+                None => {
+                    ui.label("Two-page cards need the back page image (click or drop it).");
+                }
+            }
+            if secondary_button(ui, "Choose back page").clicked()
+                && let Some(file) = pick_image()
+            {
+                self.set_back_page(&file);
+            }
+        });
+    }
+
     fn show_tabs(&mut self, ui: &mut Ui, busy: bool) {
         let before = self.kind;
         ui.add_enabled_ui(!busy, |ui| {
@@ -280,21 +328,7 @@ impl IdCardsScreen {
             None => {
                 ui.label("Name each PDF as its password, for example GLEN1998.pdf.");
             }
-            Some(Kind::Ayushman) => {
-                ui.horizontal(|ui| {
-                    ui.label(if saved_back_page().is_file() {
-                        "Back page image: saved."
-                    } else {
-                        "Two-page cards need the back page image."
-                    });
-                    if secondary_button(ui, "Choose back page").clicked()
-                        && let Some(file) = pick_image()
-                        && let Err(e) = keep_back_page(&file, &saved_back_page())
-                    {
-                        self.message = Some((Status::Error, e));
-                    }
-                });
-            }
+            Some(Kind::Ayushman) => self.show_back_page(ui),
             Some(_) => {}
         }
     }
@@ -366,6 +400,11 @@ impl IdCardsScreen {
                     .map(|f| f.path().to_path_buf())
                     .collect()
             });
+            if self.kind == Some(Kind::Ayushman)
+                && let Some(file) = dropped.iter().find(|p| is_picture(p))
+            {
+                self.set_back_page(file);
+            }
             self.add(dropped);
             if drop_zone(ui, "Drop PDFs here, or click to choose").clicked() {
                 self.add(pick_pdfs());
