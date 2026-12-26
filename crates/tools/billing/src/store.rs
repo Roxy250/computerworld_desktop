@@ -264,6 +264,7 @@ mod tests {
         let store = Store::open(&path).unwrap();
         let saved = store.last_sale().unwrap().unwrap();
         assert_eq!((saved.total, saved.cancelled), (600, true));
+        drop(store); // Windows cannot remove an open file.
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -277,6 +278,7 @@ mod tests {
         assert_ne!(first, second);
         assert!(Store::open(&first).unwrap().last_sale().unwrap().is_none());
         assert!(Store::open(&second).unwrap().last_sale().unwrap().is_some());
+        drop(store);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
