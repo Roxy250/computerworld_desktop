@@ -9,6 +9,7 @@ use cw_forms::FormsScreen;
 use cw_idcards::IdCardsScreen;
 use cw_media::MediaScreen;
 use cw_photos::PassportScreen;
+use cw_qr::QrScreen;
 use cw_sheets::{SheetsScreen, SlicerScreen};
 use cw_ui::{GalleryState, theme};
 use eframe::egui;
@@ -57,6 +58,7 @@ struct App {
     forms: FormsScreen,
     sheets: SheetsScreen,
     slicer: SlicerScreen,
+    qr: QrScreen,
     /// Which tool the Photos page shows.
     photo_tab: usize,
     converter: ConverterScreen,
@@ -75,6 +77,7 @@ impl App {
             forms: FormsScreen::default(),
             sheets: SheetsScreen::default(),
             slicer: SlicerScreen::default(),
+            qr: QrScreen::default(),
             photo_tab: 0,
             converter: ConverterScreen::default(),
             media: MediaScreen::default(),
@@ -210,6 +213,7 @@ impl App {
                     _ => self.passport.show(ui, keep),
                 }
             }
+            Page::Qr => self.qr.show(ui),
             page => {
                 if let Some(tools) = tools_for_page(page) {
                     for tool in tools {
@@ -366,11 +370,11 @@ fn theme_label(theme: ThemeChoice) -> &'static str {
 fn tools_for_page(page: Page) -> Option<&'static [&'static str]> {
     match page {
         Page::IdCards => Some(&["Aadhaar", "Ayushman", "E-Shram", "EPIC", "Senior Citizen"]),
-        Page::Qr => Some(&["Link", "WhatsApp", "Contact card", "Map", "Artistic"]),
         Page::Documents => Some(&["Family tree", "Resume"]),
         Page::Photos
         | Page::Pdf
         | Page::Media
+        | Page::Qr
         | Page::PriceList
         | Page::Customers
         | Page::Applications
@@ -387,7 +391,6 @@ mod tests {
     #[test]
     fn tool_pages_have_the_expected_number_of_entries() {
         assert_eq!(tools_for_page(Page::IdCards).map_or(0, <[_]>::len), 5);
-        assert_eq!(tools_for_page(Page::Qr).map_or(0, <[_]>::len), 5);
         assert_eq!(tools_for_page(Page::Documents).map_or(0, <[_]>::len), 2);
     }
 

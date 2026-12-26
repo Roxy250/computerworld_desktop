@@ -20,3 +20,4 @@
   paper pure white for signatures and thumb prints.
 - Photos: photo sheets (grid, 2x3, Polaroid, stickers) with preview, print and Save PDF.
 - Photos: slicer for scanned sheets; saves each photo and signature under a KB limit.
+- QR codes: link, WhatsApp, UPI payment, contact card and text, with logo or picture, save and print.

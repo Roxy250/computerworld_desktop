@@ -38,5 +38,10 @@ comment block, which leaves the picture unchanged.
 - Ideas, not approved: PDF merge/split/reorder, remove a known PDF
   password, scan cleanup.
 
+**QR codes: built 26 Dec, waiting for the owner's check** (`crates/tools/qr`). Link or map, WhatsApp,
+UPI payment, contact card, text; logo, picture behind, colour, Save PNG, print on A4. Sample codes
+were read by two software readers, not yet by a phone. Not done: animated GIF codes. Uses the small
+`qrcode` crate.
+
 Source scripts are kept privately in the Claude Project.
 Not checked yet: startup time and RAM on the shop PC.

@@ -1,0 +1,17 @@
+[package]
+name = "cw-qr"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+cw-core.workspace = true
+cw-print.workspace = true
+cw-ui.workspace = true
+cw-winprint.workspace = true
+egui.workspace = true
+image.workspace = true
+qrcode.workspace = true
+
+[lints]
+workspace = true
