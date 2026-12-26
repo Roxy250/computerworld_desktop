@@ -6,6 +6,7 @@ use std::sync::Arc;
 use cw_core::files::{check_not_original, extension, name, natural_order, write_new};
 use cw_core::jobs::{JobHandle, JobUpdate, spawn};
 use cw_print::output;
+use cw_printui::{Choice, PrintWindow};
 use cw_ui::files::{dropped, pick_files, pick_folder, pick_save, waker};
 use cw_ui::widgets::{
     Status, drop_zone, primary_button, progress_row, secondary_button, status_label,
@@ -25,6 +26,7 @@ struct Tool {
     outputs: Vec<Output>,
     job: Option<JobHandle<Done>>,
     printing: Option<JobHandle<()>>,
+    print_window: Option<PrintWindow>,
     progress: (usize, usize),
     messages: Vec<(Status, String)>,
 }
@@ -129,18 +131,30 @@ impl Tool {
         });
     }
 
-    fn print(&mut self, data: Arc<Vec<u8>>, ctx: &egui::Context) {
-        match cw_winprint::choose_printer() {
-            Ok(Some(printer)) => {
-                self.progress = (0, 1);
-                self.printing = Some(spawn(
-                    move |job| output::print(&data, printer, "Computer World", job),
-                    waker(ctx),
-                ));
-            }
-            Ok(None) => {}
-            Err(e) => self.messages.push((Status::Error, e)),
+    fn print(&mut self, data: Arc<Vec<u8>>) {
+        self.print_window = Some(PrintWindow::new(data, None));
+    }
+
+    fn show_print_window(&mut self, ctx: &egui::Context) {
+        let Some(window) = &mut self.print_window else {
+            return;
+        };
+        let choice = window.show(ctx);
+        if matches!(choice, Choice::Open) {
+            return;
         }
+        let Some(window) = self.print_window.take() else {
+            return;
+        };
+        let Choice::Print(chosen) = choice else {
+            return;
+        };
+        let data = window.data.clone();
+        self.progress = (0, 1);
+        self.printing = Some(spawn(
+            move |job| output::print(&data, &chosen, "Computer World", job),
+            waker(ctx),
+        ));
     }
 
     fn show_files(&mut self, ui: &mut Ui, ordered: bool) {
@@ -210,7 +224,7 @@ impl Tool {
             self.save();
         }
         if print && let Some(data) = printable {
-            self.print(Arc::new(data), ui.ctx());
+            self.print(Arc::new(data));
         }
     }
 }
@@ -226,6 +240,7 @@ impl ConverterScreen {
     pub fn show(&mut self, ui: &mut Ui) {
         for tool in &mut self.tools {
             tool.poll();
+            tool.show_print_window(ui.ctx());
         }
         ui.horizontal(|ui| {
             for (index, kind) in Kind::ALL.into_iter().enumerate() {

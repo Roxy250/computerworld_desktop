@@ -6,6 +6,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use cw_core::jobs::{JobHandle, JobUpdate, spawn};
 use cw_print::{output, store};
+use cw_printui::{Choice, PrintWindow};
 use cw_ui::widgets::{
     Status, drop_zone, primary_button, progress_row, secondary_button, status_label,
 };
@@ -54,6 +55,7 @@ pub struct PassportScreen {
     loading: Option<JobHandle<Loaded>>,
     building: Option<(JobHandle<Finished>, Then)>,
     printing: Option<JobHandle<()>>,
+    print_window: Option<PrintWindow>,
     progress: (usize, usize),
     previews: Vec<TextureHandle>,
     message: Option<(Status, String)>,
@@ -73,6 +75,7 @@ impl Default for PassportScreen {
             loading: None,
             building: None,
             printing: None,
+            print_window: None,
             progress: (0, 1),
             previews: Vec::new(),
             message: None,
@@ -203,7 +206,7 @@ impl PassportScreen {
         ));
     }
 
-    fn poll(&mut self, keep_days: u16) {
+    fn poll(&mut self) {
         while let Some(update) = self.loading.as_ref().and_then(JobHandle::try_next) {
             match update {
                 JobUpdate::Progress { done, total } => self.progress = (done, total),
@@ -224,7 +227,7 @@ impl PassportScreen {
                 JobUpdate::Finished(result) => {
                     self.building = None;
                     match result {
-                        Ok((data, previews)) => self.sheet_built(data, &previews, then, keep_days),
+                        Ok((data, previews)) => self.sheet_built(data, &previews, then),
                         Err(e) => self.message = Some((Status::Error, e.to_string())),
                     }
                 }
@@ -266,7 +269,7 @@ impl PassportScreen {
         }
     }
 
-    fn sheet_built(&mut self, data: Vec<u8>, previews: &[RgbImage], then: Then, keep_days: u16) {
+    fn sheet_built(&mut self, data: Vec<u8>, previews: &[RgbImage], then: Then) {
         let Some(ctx) = self.wake.clone() else { return };
         self.previews = previews.iter().map(|p| texture(&ctx, p)).collect();
         let copies: Vec<u32> = self.photos.iter().map(|p| p.copies).collect();
@@ -275,10 +278,10 @@ impl PassportScreen {
             data: Arc::new(data),
             pages,
         });
-        self.finish(then, keep_days);
+        self.finish(then);
     }
 
-    fn finish(&mut self, then: Then, keep_days: u16) {
+    fn finish(&mut self, then: Then) {
         let Some(built) = &self.built else { return };
         let (data, pages) = (built.data.clone(), built.pages);
         match then {
@@ -290,19 +293,7 @@ impl PassportScreen {
                 };
                 self.message = Some((Status::Ok, format!("{pages} page(s) of {paper} paper")));
             }
-            Then::Print => {
-                let first = !self.done;
-                if self.print(data.clone()) {
-                    self.done = true;
-                    if first
-                        && keep_days > 0
-                        && let Err(e) = store::keep(&prints_folder(), "Passport.pdf", &data)
-                    {
-                        self.message =
-                            Some((Status::Warn, format!("Printing, but no copy kept: {e}")));
-                    }
-                }
-            }
+            Then::Print => self.print(data, Some("Passport.pdf")),
             Then::Save => {
                 if let Some(to) = pick_save() {
                     self.message = Some(match std::fs::write(&to, data.as_ref()) {
@@ -317,22 +308,40 @@ impl PassportScreen {
         }
     }
 
-    /// Shows the print dialog. True when printing has started.
-    fn print(&mut self, data: Arc<Vec<u8>>) -> bool {
-        let printer = match cw_winprint::choose_printer() {
-            Ok(Some(printer)) => printer,
-            Ok(None) => return false,
-            Err(e) => {
-                self.message = Some((Status::Error, e));
-                return false;
-            }
+    /// Opens the print window. `keep` is the name to keep a copy under.
+    fn print(&mut self, data: Arc<Vec<u8>>, keep: Option<&str>) {
+        self.print_window = Some(PrintWindow::new(data, keep.map(str::to_owned)));
+    }
+
+    fn show_print_window(&mut self, ctx: &egui::Context, keep_days: u16) {
+        let Some(window) = &mut self.print_window else {
+            return;
         };
+        let choice = window.show(ctx);
+        if matches!(choice, Choice::Open) {
+            return;
+        }
+        let Some(window) = self.print_window.take() else {
+            return;
+        };
+        let Choice::Print(chosen) = choice else {
+            return;
+        };
+        let data = window.data.clone();
+        // Printing the same sheet again keeps no second copy.
+        if keep_days > 0
+            && !self.done
+            && let Some(name) = &window.keep
+            && let Err(e) = store::keep(&prints_folder(), name, &data)
+        {
+            self.message = Some((Status::Warn, format!("No copy kept: {e}")));
+        }
+        self.done = true;
         self.progress = (0, 1);
         self.printing = Some(spawn(
-            move |job| output::print(&data, printer, "Computer World photos", job),
+            move |job| output::print(&data, &chosen, "Computer World photos", job),
             waker(self.wake.clone()),
         ));
-        true
     }
 
     fn build(&mut self, then: Then) {
@@ -470,7 +479,7 @@ impl PassportScreen {
         }
     }
 
-    fn show_actions(&mut self, ui: &mut Ui, keep_days: u16) {
+    fn show_actions(&mut self, ui: &mut Ui) {
         let mut chosen = None;
         ui.horizontal(|ui| {
             if primary_button(ui, "Print").clicked() {
@@ -490,7 +499,7 @@ impl PassportScreen {
             && !self.photos.is_empty()
         {
             if self.built.is_some() {
-                self.finish(then, keep_days);
+                self.finish(then);
             } else {
                 self.build(then);
             }
@@ -509,7 +518,7 @@ impl PassportScreen {
                     if secondary_button(ui, "Print again").clicked() {
                         match std::fs::read(&sheet) {
                             Ok(data) => {
-                                self.print(Arc::new(data));
+                                self.print(Arc::new(data), None);
                             }
                             Err(e) => self.message = Some((Status::Error, e.to_string())),
                         }
@@ -527,7 +536,8 @@ impl PassportScreen {
 
     pub fn show(&mut self, ui: &mut Ui, keep_days: u16) {
         self.wake = Some(ui.ctx().clone());
-        self.poll(keep_days);
+        self.poll();
+        self.show_print_window(ui.ctx(), keep_days);
         let busy = self.loading.is_some() || self.building.is_some() || self.printing.is_some();
 
         ui.strong("Passport photos");
@@ -566,7 +576,7 @@ impl PassportScreen {
                 }
             }
         } else if !self.photos.is_empty() {
-            self.show_actions(ui, keep_days);
+            self.show_actions(ui);
         }
         if let Some((status, text)) = &self.message {
             status_label(ui, *status, text);

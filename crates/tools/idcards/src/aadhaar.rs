@@ -10,7 +10,7 @@ use cw_core::jobs::JobContext;
 use cw_core::{AppError, Result};
 use cw_print::{Area, Sheet, Source};
 
-pub const OUTPUT_NAME: &str = "Aadhaar_Batch_Ready.pdf";
+pub const OUTPUT_NAME: &str = "Aadhaar.pdf";
 
 // Layout values are in "300 DPI pixels", as in the Python tool.
 const fn px(v: f32) -> f32 {

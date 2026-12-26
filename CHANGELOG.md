@@ -21,3 +21,6 @@
 - Photos: photo sheets (grid, 2x3, Polaroid, stickers) with preview, print and Save PDF.
 - Photos: slicer for scanned sheets; saves each photo and signature under a KB limit.
 - QR codes: link, WhatsApp, UPI payment, contact card and text, with logo or picture, save and print.
+- Print window with page preview, printer choice, copies, colour or black, and printer settings.
+- Fixed: paste did not work in text boxes.
+- ID card PDFs have clearer names.

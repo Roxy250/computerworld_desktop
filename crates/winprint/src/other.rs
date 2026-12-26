@@ -5,8 +5,27 @@ const MESSAGE: &str = "Printing needs Windows";
 pub enum Printer {}
 pub enum Document {}
 
-pub fn choose_printer() -> Result<Option<Printer>, String> {
+/// The installed printers and the position of the default one.
+pub fn printers() -> Result<(Vec<String>, usize), String> {
     Err(MESSAGE.to_owned())
+}
+
+/// One printer and its settings.
+#[derive(Clone)]
+pub struct Setup {}
+
+impl Setup {
+    pub fn open(_name: &str) -> Result<Self, String> {
+        Err(MESSAGE.to_owned())
+    }
+
+    pub fn properties(&mut self) -> Result<(), String> {
+        Err(MESSAGE.to_owned())
+    }
+
+    pub fn printer(&self, _grey: bool) -> Result<Printer, String> {
+        Err(MESSAGE.to_owned())
+    }
 }
 
 impl Printer {

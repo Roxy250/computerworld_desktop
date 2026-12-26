@@ -8,6 +8,7 @@ use cw_core::jobs::{JobHandle, JobUpdate, spawn};
 use cw_core::{AppError, Result};
 use cw_print::picture::load;
 use cw_print::{Area, Picture, Sheet, output};
+use cw_printui::{Choice, PrintWindow};
 use cw_ui::files::{pick_files, pick_save, waker};
 use cw_ui::widgets::{Status, primary_button, secondary_button, status_label};
 use egui::{TextureHandle, Ui};
@@ -50,6 +51,7 @@ pub struct QrScreen {
     size_mm: f32,
     copies: usize,
     printing: Option<JobHandle<()>>,
+    print_window: Option<PrintWindow>,
     message: Option<(Status, String)>,
 }
 
@@ -67,6 +69,7 @@ impl Default for QrScreen {
             size_mm: 80.0,
             copies: 1,
             printing: None,
+            print_window: None,
             message: None,
         }
     }
@@ -208,26 +211,34 @@ impl QrScreen {
         });
     }
 
-    fn print(&mut self, ctx: &egui::Context) {
+    fn print(&mut self) {
         let Some(code) = &self.code else { return };
-        let data = match page(&code.picture, self.size_mm, self.copies) {
-            Ok(data) => Arc::new(data),
-            Err(e) => {
-                self.message = Some((Status::Error, e.to_string()));
-                return;
-            }
-        };
-        match cw_winprint::choose_printer() {
-            Ok(Some(printer)) => {
-                self.message = None;
-                self.printing = Some(spawn(
-                    move |job| output::print(&data, printer, "Computer World QR", job),
-                    waker(ctx),
-                ));
-            }
-            Ok(None) => {}
-            Err(e) => self.message = Some((Status::Error, e)),
+        match page(&code.picture, self.size_mm, self.copies) {
+            Ok(data) => self.print_window = Some(PrintWindow::new(Arc::new(data), None)),
+            Err(e) => self.message = Some((Status::Error, e.to_string())),
         }
+    }
+
+    fn show_print_window(&mut self, ctx: &egui::Context) {
+        let Some(window) = &mut self.print_window else {
+            return;
+        };
+        let choice = window.show(ctx);
+        if matches!(choice, Choice::Open) {
+            return;
+        }
+        let Some(window) = self.print_window.take() else {
+            return;
+        };
+        let Choice::Print(chosen) = choice else {
+            return;
+        };
+        let data = window.data.clone();
+        self.message = None;
+        self.printing = Some(spawn(
+            move |job| output::print(&data, &chosen, "Computer World QR", job),
+            waker(ctx),
+        ));
     }
 
     fn poll(&mut self) {
@@ -257,7 +268,7 @@ impl QrScreen {
         });
         ui.horizontal(|ui| {
             if self.printing.is_none() && primary_button(ui, "Print").clicked() {
-                self.print(ui.ctx());
+                self.print();
             }
             if secondary_button(ui, "Save PNG").clicked() {
                 self.save();
@@ -267,6 +278,7 @@ impl QrScreen {
 
     pub fn show(&mut self, ui: &mut Ui) {
         self.poll();
+        self.show_print_window(ui.ctx());
         let before = (self.kind, self.fields.clone(), self.chosen.clone());
         ui.horizontal(|ui| {
             for kind in Kind::ALL {

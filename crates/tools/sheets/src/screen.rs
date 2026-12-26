@@ -6,6 +6,7 @@ use std::sync::Arc;
 use cw_core::files::{check_not_original, extension, name, natural_order};
 use cw_core::jobs::{JobHandle, JobUpdate, spawn};
 use cw_print::{output, store};
+use cw_printui::{Choice, PrintWindow};
 use cw_ui::files::{dropped, pick_files, pick_save, waker};
 use cw_ui::widgets::{
     Status, drop_zone, primary_button, progress_row, secondary_button, status_label,
@@ -32,6 +33,7 @@ pub struct SheetsScreen {
     photos: Vec<(PathBuf, u32)>,
     building: Option<(JobHandle<Built>, Then)>,
     printing: Option<JobHandle<()>>,
+    print_window: Option<PrintWindow>,
     progress: (usize, usize),
     previews: Vec<TextureHandle>,
     message: Option<(Status, String)>,
@@ -57,7 +59,7 @@ impl SheetsScreen {
         self.message = None;
     }
 
-    fn poll(&mut self, ctx: &egui::Context, keep_days: u16) {
+    fn poll(&mut self, ctx: &egui::Context) {
         while let Some((job, then)) = &self.building {
             let then = *then;
             let Some(update) = job.try_next() else { break };
@@ -66,7 +68,7 @@ impl SheetsScreen {
                 JobUpdate::Finished(result) => {
                     self.building = None;
                     match result {
-                        Ok(built) => self.finish(built, then, ctx, keep_days),
+                        Ok(built) => self.finish(built, then, ctx),
                         Err(e) => self.message = Some((Status::Error, e.to_string())),
                     }
                 }
@@ -86,7 +88,7 @@ impl SheetsScreen {
         }
     }
 
-    fn finish(&mut self, built: Built, then: Then, ctx: &egui::Context, keep_days: u16) {
+    fn finish(&mut self, built: Built, then: Then, ctx: &egui::Context) {
         let (data, previews) = built;
         self.previews = previews
             .iter()
@@ -112,29 +114,41 @@ impl SheetsScreen {
                 });
             }
             Then::Print => {
-                let printer = match cw_winprint::choose_printer() {
-                    Ok(Some(printer)) => printer,
-                    Ok(None) => return,
-                    Err(e) => {
-                        self.message = Some((Status::Error, e));
-                        return;
-                    }
-                };
-                // Kept with the passport sheets, so it shows under Recent prints.
-                if keep_days > 0
-                    && let Err(e) =
-                        store::keep(&store::folder().join("photos"), "Photo sheet.pdf", &data)
-                {
-                    self.message = Some((Status::Warn, format!("No copy kept: {e}")));
-                }
-                let data = Arc::new(data);
-                self.progress = (0, 1);
-                self.printing = Some(spawn(
-                    move |job| output::print(&data, printer, "Computer World photos", job),
-                    waker(ctx),
+                self.print_window = Some(PrintWindow::new(
+                    Arc::new(data),
+                    Some("Photo sheet.pdf".to_owned()),
                 ));
             }
         }
+    }
+
+    fn show_print_window(&mut self, ctx: &egui::Context, keep_days: u16) {
+        let Some(window) = &mut self.print_window else {
+            return;
+        };
+        let choice = window.show(ctx);
+        if matches!(choice, Choice::Open) {
+            return;
+        }
+        let Some(window) = self.print_window.take() else {
+            return;
+        };
+        let Choice::Print(chosen) = choice else {
+            return;
+        };
+        let data = window.data.clone();
+        // Kept with the passport sheets, so it shows under Recent prints.
+        if keep_days > 0
+            && let Some(name) = &window.keep
+            && let Err(e) = store::keep(&store::folder().join("photos"), name, &data)
+        {
+            self.message = Some((Status::Warn, format!("No copy kept: {e}")));
+        }
+        self.progress = (0, 1);
+        self.printing = Some(spawn(
+            move |job| output::print(&data, &chosen, "Computer World photos", job),
+            waker(ctx),
+        ));
     }
 
     fn show_options(&mut self, ui: &mut Ui) {
@@ -261,7 +275,8 @@ impl SheetsScreen {
     }
 
     pub fn show(&mut self, ui: &mut Ui, keep_days: u16) {
-        self.poll(ui.ctx(), keep_days);
+        self.poll(ui.ctx());
+        self.show_print_window(ui.ctx(), keep_days);
         let busy = self.building.is_some() || self.printing.is_some();
         ui.add_enabled_ui(!busy, |ui| self.show_options(ui));
         if !busy {

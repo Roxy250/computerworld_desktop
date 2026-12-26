@@ -58,14 +58,12 @@ impl Kind {
 
     fn output_name(self) -> String {
         match self {
-            Self::Ayushman => format!(
-                "Batch_Print_Ready_{}.pdf",
-                chrono::Local::now().format("%Y-%m-%d_%H-%M-%S")
-            ),
-            Self::Eshram => "Batch_UAN_Print_Ready.pdf".to_owned(),
-            Self::Epic => "VoterID_Batch_Print_Ready.pdf".to_owned(),
-            Self::Senior => "SeniorCitizen_ReadyToPrint.pdf".to_owned(),
+            Self::Ayushman => "Ayushman.pdf",
+            Self::Eshram => "E-Shram.pdf",
+            Self::Epic => "Voter ID.pdf",
+            Self::Senior => "Senior Citizen.pdf",
         }
+        .to_owned()
     }
 
     /// Two of the Python tools sort names; the others take Windows' order,

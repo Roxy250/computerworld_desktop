@@ -43,5 +43,10 @@ UPI payment, contact card, text; logo, picture behind, colour, Save PNG, print o
 were read by two software readers, not yet by a phone. Not done: animated GIF codes. Uses the small
 `qrcode` crate.
 
+**First test on the shop PC (26 Dec):** fixed paste (egui clipboard was off), clearer ID card file
+names, and replaced the Windows print dialog with an in-app print window with preview
+(`crates/printui`). Print window not yet tried on a real printer. **Open: the app froze once with one
+CPU core busy; cause not found, waiting for the owner to say what was running.**
+
 Source scripts are kept privately in the Claude Project.
 Not checked yet: startup time and RAM on the shop PC.

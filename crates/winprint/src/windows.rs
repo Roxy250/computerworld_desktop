@@ -1,21 +1,15 @@
 use std::ptr;
 
-use windows_sys::Win32::Foundation::GlobalFree;
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteDC, GetDeviceCaps, HALFTONE, HDC,
     LOGPIXELSX, LOGPIXELSY, PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH,
     SRCCOPY, SetBrushOrgEx, SetStretchBltMode, StretchDIBits,
 };
 use windows_sys::Win32::Storage::Xps::{AbortDoc, DOCINFOW, EndDoc, EndPage, StartDocW, StartPage};
-use windows_sys::Win32::UI::Controls::Dialogs::{
-    CommDlgExtendedError, PD_NOPAGENUMS, PD_NOSELECTION, PD_RETURNDC,
-    PD_USEDEVMODECOPIESANDCOLLATE, PRINTDLGW, PrintDlgW,
-};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
 
-/// The printer picked in the dialog.
+/// A printer ready to draw on.
 pub struct Printer {
-    dc: HDC,
+    pub(crate) dc: HDC,
 }
 
 // SAFETY: a printer device context may be used from another thread as long as
@@ -24,46 +18,9 @@ unsafe impl Send for Printer {}
 
 impl Drop for Printer {
     fn drop(&mut self) {
-        // SAFETY: `dc` came from PrintDlgW and is deleted only here.
+        // SAFETY: `dc` came from CreateDCW and is deleted only here.
         unsafe { DeleteDC(self.dc) };
     }
-}
-
-/// Shows the system print dialog. `None` when the user cancels. Call from the
-/// window's own thread.
-pub fn choose_printer() -> Result<Option<Printer>, String> {
-    // SAFETY: PRINTDLGW is a plain C struct for which all zeroes is valid.
-    let mut dialog: PRINTDLGW = unsafe { std::mem::zeroed() };
-    dialog.lStructSize = size_of::<PRINTDLGW>() as u32;
-    // SAFETY: returns this thread's active window, or null.
-    dialog.hwndOwner = unsafe { GetActiveWindow() };
-    // The driver handles the number of copies.
-    dialog.Flags = PD_RETURNDC | PD_NOPAGENUMS | PD_NOSELECTION | PD_USEDEVMODECOPIESANDCOLLATE;
-    // SAFETY: `dialog` is initialised and lives for the whole call.
-    let accepted = unsafe { PrintDlgW(&mut dialog) } != 0;
-    // SAFETY: the dialog allocates these and the caller frees them; the device
-    // context does not depend on them.
-    unsafe {
-        if !dialog.hDevMode.is_null() {
-            GlobalFree(dialog.hDevMode);
-        }
-        if !dialog.hDevNames.is_null() {
-            GlobalFree(dialog.hDevNames);
-        }
-    }
-    if !accepted {
-        // SAFETY: reads the error of the dialog call above; 0 means cancelled.
-        let code = unsafe { CommDlgExtendedError() };
-        return if code == 0 {
-            Ok(None)
-        } else {
-            Err(format!("Could not open the print dialog (error {code})"))
-        };
-    }
-    if dialog.hDC.is_null() {
-        return Err("The printer could not be opened".to_owned());
-    }
-    Ok(Some(Printer { dc: dialog.hDC }))
 }
 
 impl Printer {

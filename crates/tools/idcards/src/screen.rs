@@ -4,6 +4,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use cw_core::jobs::{JobHandle, JobUpdate, spawn};
 use cw_print::{RgbImage, output, store};
+use cw_printui::{Choice, PrintWindow};
+use cw_ui::files::waker;
 use cw_ui::widgets::{
     Status, drop_zone, file_row, primary_button, progress_row, secondary_button, status_label,
 };
@@ -47,6 +49,7 @@ pub struct IdCardsScreen {
     done: bool,
     building: Option<(JobHandle<Report>, Then)>,
     printing: Option<JobHandle<()>>,
+    print_window: Option<PrintWindow>,
     progress: (usize, usize),
     previews: Vec<egui::TextureHandle>,
     message: Option<(Status, String)>,
@@ -153,7 +156,12 @@ impl IdCardsScreen {
         };
         self.built = Some(Built {
             data: Arc::new(data),
-            name: report.name,
+            // "Aadhaar 3 cards.pdf": says what is inside, with no customer's details.
+            name: format!(
+                "{} {good} {}.pdf",
+                report.name.trim_end_matches(".pdf"),
+                if good == 1 { "card" } else { "cards" }
+            ),
         });
         if failed > 0 {
             // Never print part of a batch without the user saying so.
@@ -176,22 +184,11 @@ impl IdCardsScreen {
         let (data, name) = (built.data.clone(), built.name.clone());
         match then {
             Then::Preview => {}
-            Then::Print => {
-                // Printing the same sheet again keeps no second copy.
-                let first = !self.done;
-                if self.print(data.clone()) {
-                    self.done = true;
-                    if first
-                        && keep_days > 0
-                        && let Err(e) = store::keep(&store::folder(), &name, &data)
-                    {
-                        self.message =
-                            Some((Status::Warn, format!("Printing, but no copy kept: {e}")));
-                    }
-                }
-            }
+            Then::Print => self.print(data, Some(name), keep_days),
             Then::Save => {
-                if let Some(to) = pick_save(&name) {
+                let today = chrono::Local::now().format("%d-%b-%Y");
+                let suggested = format!("{} {today}.pdf", name.trim_end_matches(".pdf"));
+                if let Some(to) = pick_save(&suggested) {
                     self.message = Some(match std::fs::write(&to, data.as_ref()) {
                         Ok(()) => {
                             self.done = true;
@@ -204,27 +201,40 @@ impl IdCardsScreen {
         }
     }
 
-    /// Shows the print dialog. True when printing has started.
-    fn print(&mut self, data: Arc<Vec<u8>>) -> bool {
-        let printer = match cw_winprint::choose_printer() {
-            Ok(Some(printer)) => printer,
-            Ok(None) => return false,
-            Err(e) => {
-                self.message = Some((Status::Error, e));
-                return false;
-            }
+    /// Opens the print window. `keep` is the name to keep a copy under.
+    fn print(&mut self, data: Arc<Vec<u8>>, keep: Option<String>, keep_days: u16) {
+        let keep = keep.filter(|_| keep_days > 0);
+        self.print_window = Some(PrintWindow::new(data, keep));
+    }
+
+    fn show_print_window(&mut self, ctx: &egui::Context) {
+        let Some(window) = &mut self.print_window else {
+            return;
         };
+        let choice = window.show(ctx);
+        if matches!(choice, Choice::Open) {
+            return;
+        }
+        let Some(window) = self.print_window.take() else {
+            return;
+        };
+        let Choice::Print(chosen) = choice else {
+            return;
+        };
+        let data = window.data.clone();
+        // Printing the same sheet again keeps no second copy.
+        if !self.done
+            && let Some(name) = &window.keep
+            && let Err(e) = store::keep(&store::folder(), name, &data)
+        {
+            self.message = Some((Status::Warn, format!("Printing, but no copy kept: {e}")));
+        }
+        self.done = true;
         self.progress = (0, 1);
-        let ctx = self.wake.clone();
         self.printing = Some(spawn(
-            move |job| output::print(&data, printer, "Computer World ID cards", job),
-            move || {
-                if let Some(ctx) = &ctx {
-                    ctx.request_repaint();
-                }
-            },
+            move |job| output::print(&data, &chosen, "Computer World ID cards", job),
+            waker(ctx),
         ));
-        true
     }
 
     fn build(&mut self, then: Then) {
@@ -326,9 +336,7 @@ impl IdCardsScreen {
                 ui.add_enabled_ui(!busy, |ui| {
                     if secondary_button(ui, "Print again").clicked() {
                         match std::fs::read(&sheet) {
-                            Ok(data) => {
-                                self.print(Arc::new(data));
-                            }
+                            Ok(data) => self.print(Arc::new(data), None, 0),
                             Err(e) => self.message = Some((Status::Error, e.to_string())),
                         }
                     }
@@ -346,6 +354,7 @@ impl IdCardsScreen {
     pub fn show(&mut self, ui: &mut Ui, keep_days: u16) {
         self.wake = Some(ui.ctx().clone());
         self.poll(keep_days);
+        self.show_print_window(ui.ctx());
         let busy = self.building.is_some() || self.printing.is_some();
 
         self.show_tabs(ui, busy);
