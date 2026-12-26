@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/ui", "crates/print", "crates/winprint", "crates/tools/idcards", "crates/tools/photos", "crates/tools/converter", "crates/tools/media", "crates/tools/forms", "crates/printui", "crates/tools/sheets", "crates/tools/qr", "crates/app"]
+members = ["crates/core", "crates/ui", "crates/print", "crates/winprint", "crates/tools/idcards", "crates/tools/photos", "crates/tools/converter", "crates/tools/media", "crates/tools/forms", "crates/printui", "crates/tools/sheets", "crates/tools/qr", "crates/tools/billing", "crates/app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -21,6 +21,9 @@ cw-forms = { path = "crates/tools/forms" }
 cw-sheets = { path = "crates/tools/sheets" }
 cw-printui = { path = "crates/printui" }
 cw-qr = { path = "crates/tools/qr" }
+cw-billing = { path = "crates/tools/billing" }
+# Billing records. SQLite is compiled into the app, so there is no DLL to ship.
+rusqlite = { version = "0.44", features = ["bundled"] }
 qrcode = { version = "0.14", default-features = false }
 egui = "=0.38.1"
 eframe = { version = "=0.38.1", default-features = false, features = ["clipboard", "default_fonts", "glow"] }

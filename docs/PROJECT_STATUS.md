@@ -48,6 +48,19 @@ names, and replaced the Windows print dialog with an in-app print window with pr
 (`crates/printui`). Print window not yet tried on a real printer. **Open: the app froze once with one
 CPU core busy; cause not found, waiting for the owner to say what was running.**
 
+**Stage 5 (billing): step 1 built, waiting for the owner's check** (`crates/tools/billing`).
+- Price list; sale panel on every page (F2): tap a service, type a quantity, Enter = cash, or UPI;
+  any typed amount; cancel the last sale. Service prices seeded on first run are examples only.
+- Records: SQLite `%APPDATA%\ComputerWorld\billing.db`. Sales cannot be edited or deleted
+  (database triggers); cancelling only marks them.
+- Backup: folder chosen in Settings (Google Drive); a new dated copy at first start of the day and
+  on closing. Nothing is overwritten or removed. Restoring is by hand for now.
+- Owner's answers: no credit; one PC now, more later on the local network; staff later, with price
+  changes, cancelling and day totals for the owner only; customers: name, phone, village, note;
+  applications: number, status, due date, fee paid or pending.
+- Next: day summary (and sale list), customers, application tracker, owner PIN and roles.
+- Later PCs must go through one PC that holds the database, never a shared database file.
+
 **Owner's feedback, 26 Dec (rules for every screen):** preview appears by itself on the right half;
 show errors and warnings only, no success messages; the bill panel stays hidden until billing is built;
 one-time choices (Ayushman back page) live in Settings. A4 passport fills the page (30) shared between

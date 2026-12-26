@@ -27,7 +27,7 @@ crate allowed to use `unsafe`. Tools never depend on each other. `cw-print` take
 - Tools never overwrite a customer's original; several results go into a folder under new names.
 - JPEGs are written with `jpeg-encoder` (4:2:0, smaller files than `image` makes).
 - Media work is done by `ffmpeg` and `yt-dlp` as child processes, only while a job runs.
-- Later: rusqlite.
+- Billing records: SQLite (`rusqlite`, bundled), only inside `cw-billing`'s `store.rs`.
 - `cw-print` also holds what every tool shares after building a sheet: previews, printing (centred,
   turned to suit the paper) and kept sheets.
 - Frozen contracts: files marked `FROZEN CONTRACT`, all public signatures in stubs, every `Cargo.toml`.

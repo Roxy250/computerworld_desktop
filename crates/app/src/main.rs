@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use cw_billing::Billing;
 use cw_converter::ConverterScreen;
 use cw_core::{Page, Settings, ThemeChoice, data_dir, logging};
 use cw_forms::FormsScreen;
@@ -43,7 +44,8 @@ fn main() -> eframe::Result {
             cc.egui_ctx
                 .set_zoom_factor(settings.zoom_percent as f32 / 100.0);
 
-            Ok(Box::new(App::new(settings, settings_path)))
+            let billing = Billing::open(&dir);
+            Ok(Box::new(App::new(settings, settings_path, billing)))
         }),
     )
 }
@@ -63,10 +65,11 @@ struct App {
     photo_tab: usize,
     converter: ConverterScreen,
     media: MediaScreen,
+    billing: Billing,
 }
 
 impl App {
-    fn new(settings: Settings, settings_path: PathBuf) -> Self {
+    fn new(settings: Settings, settings_path: PathBuf, billing: Billing) -> Self {
         Self {
             page: Page::default(),
             settings,
@@ -81,6 +84,7 @@ impl App {
             photo_tab: 0,
             converter: ConverterScreen::default(),
             media: MediaScreen::default(),
+            billing,
         }
     }
 
@@ -155,6 +159,14 @@ impl App {
         egui::Panel::top("header").show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.heading(self.page.title());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F2))
+                        | ui.selectable_label(self.settings.bill_panel_visible, "Sale (F2)")
+                            .clicked()
+                    {
+                        self.settings.bill_panel_visible = !self.settings.bill_panel_visible;
+                    }
+                });
             });
         });
     }
@@ -187,6 +199,7 @@ impl App {
                 }
             }
             Page::Qr => self.qr.show(ui),
+            Page::PriceList => self.billing.price_list(ui),
             page => {
                 if let Some(tools) = tools_for_page(page) {
                     for tool in tools {
@@ -245,6 +258,7 @@ impl App {
     fn show_settings(&mut self, ui: &mut egui::Ui) {
         self.show_print_settings(ui);
         self.show_media_settings(ui);
+        self.billing.backup_setting(ui);
         ui.heading("ID cards");
         self.id_cards.back_page_setting(ui);
         ui.heading("Appearance");
@@ -281,6 +295,10 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.billing.closing_backup();
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let previous = self.settings.clone();
@@ -292,6 +310,12 @@ impl eframe::App for App {
         // Side panels first, so they run the full height of the window.
         self.show_sidebar(ui);
         self.show_header(ui);
+        if self.settings.bill_panel_visible {
+            egui::Panel::right("sale")
+                .exact_size(cw_ui::tokens::BILL_PANEL_WIDTH)
+                .resizable(false)
+                .show(ui, |ui| self.billing.sale_panel(ui));
+        }
 
         egui::CentralPanel::default().show(ui, |ui| {
             self.show_page(ui);

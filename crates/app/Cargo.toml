@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+cw-billing.workspace = true
 cw-core.workspace = true
 cw-converter.workspace = true
 cw-forms.workspace = true

@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Billing, step 1: price list and a sale panel (F2) with cash/UPI, cancel last sale, and daily
+  backup copies to a chosen folder.
 - ID cards: a dustbin on each file removes just that file.
 - Passport photos: rotation slider in degrees; long file names are cut short so Remove stays visible.
 - App shell: sidebar, pages, bill panel placeholder, theme and zoom settings.
