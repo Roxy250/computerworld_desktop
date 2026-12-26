@@ -200,6 +200,9 @@ impl App {
             }
             Page::Qr => self.qr.show(ui),
             Page::PriceList => self.billing.price_list(ui),
+            Page::Customers => self.billing.customers_page(ui),
+            Page::Applications => self.billing.applications_page(ui),
+            Page::Summary => self.billing.day_summary(ui),
             page => {
                 if let Some(tools) = tools_for_page(page) {
                     for tool in tools {
@@ -258,7 +261,7 @@ impl App {
     fn show_settings(&mut self, ui: &mut egui::Ui) {
         self.show_print_settings(ui);
         self.show_media_settings(ui);
-        self.billing.backup_setting(ui);
+        self.billing.settings(ui);
         ui.heading("ID cards");
         self.id_cards.back_page_setting(ui);
         ui.heading("Appearance");
@@ -306,6 +309,7 @@ impl eframe::App for App {
         self.passport.tidy(self.settings.keep_prints_days);
 
         self.sync_zoom(&ctx);
+        self.billing.tick(&ctx);
 
         // Side panels first, so they run the full height of the window.
         self.show_sidebar(ui);

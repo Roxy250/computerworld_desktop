@@ -9,7 +9,41 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::sale::Line;
 
-const VERSION: i64 = 1;
+const VERSION: i64 = 2;
+
+/// Version 2: customers, applications, and a copy of every record kept before it is changed.
+const SCHEMA_2: &str = "
+BEGIN;
+CREATE TABLE customers (
+    id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL, village TEXT NOT NULL,
+    note TEXT NOT NULL, added TEXT NOT NULL);
+CREATE TABLE applications (
+    id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id),
+    title TEXT NOT NULL, number TEXT NOT NULL, status TEXT NOT NULL, due TEXT,
+    fee INTEGER NOT NULL, paid INTEGER NOT NULL, added TEXT NOT NULL);
+CREATE TABLE changes (at TEXT NOT NULL, kind TEXT NOT NULL, row_id INTEGER NOT NULL, old TEXT NOT NULL);
+CREATE INDEX sales_at ON sales(at);
+CREATE TABLE sale_fees (sale_id INTEGER NOT NULL REFERENCES sales(id),
+    application_id INTEGER NOT NULL REFERENCES applications(id));
+CREATE TRIGGER fees_keep BEFORE DELETE ON sale_fees BEGIN SELECT RAISE(ABORT, 'records are kept'); END;
+CREATE TRIGGER services_old BEFORE UPDATE ON services BEGIN
+    INSERT INTO changes VALUES (datetime('now', 'localtime'), 'service', old.id,
+        json_object('name', old.name, 'price', old.price, 'shown', old.shown)); END;
+CREATE TRIGGER customers_old BEFORE UPDATE ON customers BEGIN
+    INSERT INTO changes VALUES (datetime('now', 'localtime'), 'customer', old.id,
+        json_object('name', old.name, 'phone', old.phone, 'village', old.village, 'note', old.note)); END;
+CREATE TRIGGER applications_old BEFORE UPDATE ON applications BEGIN
+    INSERT INTO changes VALUES (datetime('now', 'localtime'), 'application', old.id,
+        json_object('customer', old.customer_id, 'title', old.title, 'number', old.number,
+            'status', old.status, 'due', old.due, 'fee', old.fee, 'paid', old.paid)); END;
+CREATE TRIGGER services_keep BEFORE DELETE ON services BEGIN SELECT RAISE(ABORT, 'records are kept'); END;
+CREATE TRIGGER customers_keep BEFORE DELETE ON customers BEGIN SELECT RAISE(ABORT, 'records are kept'); END;
+CREATE TRIGGER applications_keep BEFORE DELETE ON applications
+    BEGIN SELECT RAISE(ABORT, 'records are kept'); END;
+CREATE TRIGGER changes_keep BEFORE DELETE ON changes BEGIN SELECT RAISE(ABORT, 'records are kept'); END;
+PRAGMA user_version = 2;
+COMMIT;
+";
 
 const SCHEMA: &str = "
 BEGIN;
@@ -68,14 +102,14 @@ pub struct Saved {
 }
 
 pub struct Store {
-    db: Connection,
+    pub(crate) db: Connection,
 }
 
-fn fail(e: rusqlite::Error) -> AppError {
+pub(crate) fn fail(e: rusqlite::Error) -> AppError {
     AppError::InvalidInput(format!("Billing records: {e}"))
 }
 
-fn now() -> String {
+pub(crate) fn now() -> String {
     Local::now().format("%Y-%m-%d %H:%M:%S").to_string()
 }
 
@@ -92,7 +126,19 @@ impl Store {
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .map_err(fail)?;
         match version {
-            0 => db.execute_batch(SCHEMA).map_err(fail)?,
+            0 => {
+                db.execute_batch(SCHEMA).map_err(fail)?;
+                db.execute_batch(SCHEMA_2).map_err(fail)?;
+            }
+            1 => {
+                // A copy beside the records, in case the upgrade goes wrong.
+                let copy = path.with_file_name("billing before update.db");
+                if !copy.exists() {
+                    db.execute("VACUUM INTO ?1", [copy.to_string_lossy()])
+                        .map_err(fail)?;
+                }
+                db.execute_batch(SCHEMA_2).map_err(fail)?;
+            }
             VERSION => {}
             _ => {
                 return Err(AppError::InvalidInput(
@@ -159,20 +205,38 @@ impl Store {
                 params![id, line.name, line.price, line.qty],
             )
             .map_err(fail)?;
+            if let Some(application) = line.application {
+                tx.execute(
+                    "UPDATE applications SET paid = 1 WHERE id = ?1",
+                    [application],
+                )
+                .map_err(fail)?;
+                tx.execute("INSERT INTO sale_fees VALUES (?1, ?2)", [id, application])
+                    .map_err(fail)?;
+            }
         }
         tx.commit().map_err(fail)?;
         Ok(id)
     }
 
-    /// Marks a sale cancelled. It stays on record.
+    /// Marks a sale cancelled. It stays on record, and any fee in it is unpaid again.
     pub fn cancel(&self, id: i64) -> Result<()> {
-        self.db
+        let tx = self.db.unchecked_transaction().map_err(fail)?;
+        let changed = tx
             .execute(
                 "UPDATE sales SET cancelled_at = ?1 WHERE id = ?2 AND cancelled_at IS NULL",
                 params![now(), id],
             )
             .map_err(fail)?;
-        Ok(())
+        if changed == 1 {
+            tx.execute(
+                "UPDATE applications SET paid = 0 WHERE id IN
+                 (SELECT application_id FROM sale_fees WHERE sale_id = ?1)",
+                [id],
+            )
+            .map_err(fail)?;
+        }
+        tx.commit().map_err(fail)
     }
 
     pub fn last_sale(&self) -> Result<Option<Saved>> {
@@ -242,6 +306,7 @@ mod tests {
             name: "Xerox".to_owned(),
             price: 200,
             qty: 3,
+            application: None,
         }
     }
 
@@ -265,6 +330,31 @@ mod tests {
         let saved = store.last_sale().unwrap().unwrap();
         assert_eq!((saved.total, saved.cancelled), (600, true));
         drop(store); // Windows cannot remove an open file.
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn version_one_records_are_copied_and_upgraded() {
+        let dir = folder("upgrade");
+        let path = dir.join("billing.db");
+        let old = Connection::open(&path).unwrap();
+        old.execute_batch(SCHEMA).unwrap();
+        old.execute(
+            "INSERT INTO sales (at, method, total) VALUES ('x', 'Cash', 5)",
+            [],
+        )
+        .unwrap();
+        drop(old);
+        let store = Store::open(&path).unwrap();
+        assert_eq!(store.last_sale().unwrap().unwrap().total, 5);
+        assert!(dir.join("billing before update.db").exists());
+        store.save_service(Some(1), "Print", 700, true).unwrap();
+        let kept: i64 = store
+            .db
+            .query_row("SELECT COUNT(*) FROM changes", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(kept, 1);
+        drop(store);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

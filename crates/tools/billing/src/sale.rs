@@ -9,6 +9,8 @@ pub struct Line {
     pub name: String,
     pub price: i64,
     pub qty: u32,
+    /// The application whose fee this is; marked paid with the sale.
+    pub application: Option<i64>,
 }
 
 impl Line {
@@ -32,7 +34,7 @@ impl Sale {
         let found = self
             .lines
             .iter()
-            .position(|l| l.name == name && l.price == price);
+            .position(|l| l.application.is_none() && l.name == name && l.price == price);
         match found {
             Some(i) => {
                 self.lines[i].qty = (self.lines[i].qty + 1).min(MAX_QTY);
@@ -43,10 +45,30 @@ impl Sale {
                     name: name.to_owned(),
                     price: price.min(MAX_PAISE),
                     qty: 1,
+                    application: None,
                 });
                 self.active = self.lines.len() - 1;
             }
         }
+        self.typing = false;
+    }
+
+    /// An application's fee, added once however often it is tapped.
+    pub fn add_fee(&mut self, name: &str, price: i64, application: i64) {
+        if self
+            .lines
+            .iter()
+            .any(|l| l.application == Some(application))
+        {
+            return;
+        }
+        self.lines.push(Line {
+            name: name.to_owned(),
+            price,
+            qty: 1,
+            application: Some(application),
+        });
+        self.active = self.lines.len() - 1;
         self.typing = false;
     }
 
@@ -58,13 +80,17 @@ impl Sale {
         };
         let qty = if typing { line.qty * 10 + digit } else { digit };
         if qty > 0 && qty <= MAX_QTY {
-            line.qty = qty;
+            if line.application.is_none() {
+                line.qty = qty;
+            }
             self.typing = true;
         }
     }
 
     pub fn change(&mut self, index: usize, by: i32) {
-        if let Some(line) = self.lines.get_mut(index) {
+        if let Some(line) = self.lines.get_mut(index)
+            && line.application.is_none()
+        {
             line.qty = line.qty.saturating_add_signed(by).clamp(1, MAX_QTY);
             self.active = index;
             self.typing = false;

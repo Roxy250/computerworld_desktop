@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Billing: day summary with sale list and cancel, customers, application tracker (fee can be added
+  to a sale) and an owner PIN.
 - Billing, step 1: price list and a sale panel (F2) with cash/UPI, cancel last sale, and daily
   backup copies to a chosen folder.
 - ID cards: a dustbin on each file removes just that file.

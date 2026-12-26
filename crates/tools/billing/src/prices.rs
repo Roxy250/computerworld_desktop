@@ -16,6 +16,9 @@ pub struct Drafts(HashMap<i64, (String, String)>);
 
 impl Billing {
     pub fn price_list(&mut self, ui: &mut Ui) {
+        if !self.gate(ui) {
+            return;
+        }
         self.show_error(ui);
         // (service, name, price text, shown)
         let mut save = None;

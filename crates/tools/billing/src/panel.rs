@@ -162,14 +162,8 @@ impl Billing {
             last.method
         ));
         let id = last.id;
-        if !last.cancelled
-            && ui.button("Cancel last sale").clicked()
-            && let Some(store) = &self.store
-        {
-            match store.cancel(id) {
-                Ok(()) => self.reload(),
-                Err(e) => self.report(&e),
-            }
+        if !last.cancelled && self.is_owner() && ui.button("Cancel last sale").clicked() {
+            self.cancel_sale(id);
         }
     }
 
@@ -181,6 +175,7 @@ impl Billing {
                 self.sale = crate::sale::Sale::default();
                 self.error = None;
                 self.reload();
+                self.application_form.refresh_paid(&self.applications);
             }
             Err(e) => self.report(&e),
         }

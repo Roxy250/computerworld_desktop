@@ -48,9 +48,18 @@ names, and replaced the Windows print dialog with an in-app print window with pr
 (`crates/printui`). Print window not yet tried on a real printer. **Open: the app froze once with one
 CPU core busy; cause not found, waiting for the owner to say what was running.**
 
-**Stage 5 (billing): step 1 built, waiting for the owner's check** (`crates/tools/billing`).
+**Stage 5 (billing): all five parts built, waiting for the owner's check** (`crates/tools/billing`).
 - Price list; sale panel on every page (F2): tap a service, type a quantity, Enter = cash, or UPI;
   any typed amount; cancel the last sale. Service prices seeded on first run are examples only.
+- Day summary: any day's cash, UPI and per-service totals, sale list, cancel.
+- Customers: name, phone, village, note; search and edit.
+- Applications: customer, what for, number, status, due date (late ones marked), fee. "Add to sale"
+  marks the fee paid when the sale is saved; cancelling that sale marks it unpaid. Ticking "Fee paid"
+  by hand does not add money to the day.
+- Owner PIN (Settings): price list, day summary, cancel, PIN and backup folder. Locks after 5 idle
+  minutes. Forgotten PIN: create `reset owner pin.txt` in the data folder and restart. It keeps staff
+  out of screens only, not out of the files.
+- Changed services, customers and applications keep their old values in the `changes` table.
 - Records: SQLite `%APPDATA%\ComputerWorld\billing.db`. Sales cannot be edited or deleted
   (database triggers); cancelling only marks them.
 - Backup: folder chosen in Settings (Google Drive); a new dated copy at first start of the day and
@@ -58,7 +67,7 @@ CPU core busy; cause not found, waiting for the owner to say what was running.**
 - Owner's answers: no credit; one PC now, more later on the local network; staff later, with price
   changes, cancelling and day totals for the owner only; customers: name, phone, village, note;
   applications: number, status, due date, fee paid or pending.
-- Next: day summary (and sale list), customers, application tracker, owner PIN and roles.
+- Next: owner's check; restoring a backup from inside the app; several PCs on the local network.
 - Later PCs must go through one PC that holds the database, never a shared database file.
 
 **Owner's feedback, 26 Dec (rules for every screen):** preview appears by itself on the right half;
