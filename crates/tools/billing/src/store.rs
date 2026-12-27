@@ -9,7 +9,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::rule::Rule;
 use crate::sale::Line;
-use crate::schema::{CATALOG, SCHEMA, SCHEMA_2, SCHEMA_3, VERSION};
+use crate::schema::{CATALOG, SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, VERSION};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
@@ -124,6 +124,9 @@ impl Store {
         if version < 3 {
             upgrade_3(&db)?;
         }
+        if version < 4 {
+            db.execute_batch(SCHEMA_4).map_err(fail)?;
+        }
         Ok(Self { db })
     }
 
@@ -131,7 +134,8 @@ impl Store {
         let mut query = self
             .db
             .prepare(
-                "SELECT id, name, category, price, rule, cost, shown FROM services ORDER BY id",
+                "SELECT id, name, category, price, rule, cost, shown FROM services
+                 WHERE removed = 0 ORDER BY id",
             )
             .map_err(fail)?;
         let rows = query
@@ -149,6 +153,29 @@ impl Store {
             })
             .map_err(fail)?;
         rows.collect::<rusqlite::Result<_>>().map_err(fail)
+    }
+
+    /// Id and name of the deleted ones.
+    pub fn removed_services(&self) -> Result<Vec<(i64, String)>> {
+        let mut query = self
+            .db
+            .prepare("SELECT id, name FROM services WHERE removed = 1 ORDER BY name")
+            .map_err(fail)?;
+        let rows = query
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(fail)?;
+        rows.collect::<rusqlite::Result<_>>().map_err(fail)
+    }
+
+    /// Deletes a service from the lists, or restores it. Past sales keep their lines.
+    pub fn set_removed(&self, id: i64, removed: bool) -> Result<()> {
+        self.db
+            .execute(
+                "UPDATE services SET removed = ?1 WHERE id = ?2",
+                params![removed, id],
+            )
+            .map_err(fail)?;
+        Ok(())
     }
 
     /// Names sold most often in the last 90 days.
@@ -373,7 +400,7 @@ mod tests {
         drop(old);
         let store = Store::open(&path).unwrap();
         assert_eq!(store.last_sale().unwrap().unwrap().total, 5);
-        assert!(dir.join("billing before update 3.db").exists());
+        assert!(dir.join("billing before update 4.db").exists());
         let services = store.services().unwrap();
         let rows = CATALOG.lines().count();
         assert_eq!(
@@ -383,11 +410,16 @@ mod tests {
         );
         assert!(services[..5].iter().all(|s| !s.shown));
         store.save_service(&services[5]).unwrap();
+        store.set_removed(services[5].id, true).unwrap();
+        assert_eq!(store.services().unwrap().len(), services.len() - 1);
+        assert_eq!(store.removed_services().unwrap().len(), 1);
+        store.set_removed(services[5].id, false).unwrap();
+        assert_eq!(store.services().unwrap(), services);
         let kept: i64 = store
             .db
             .query_row("SELECT COUNT(*) FROM changes", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(kept, 1);
+        assert_eq!(kept, 3);
         drop(store);
         std::fs::remove_dir_all(dir).unwrap();
     }

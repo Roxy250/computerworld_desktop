@@ -1,6 +1,6 @@
 //! Database layout, one step per version. A released step is never edited.
 
-pub const VERSION: i64 = 3;
+pub const VERSION: i64 = 4;
 
 /// Version 2: customers, applications, and a copy of every record kept before it is changed.
 pub const SCHEMA_2: &str = "
@@ -82,6 +82,14 @@ CREATE TRIGGER services_old BEFORE UPDATE ON services BEGIN
             'rule', old.rule, 'cost', old.cost, 'shown', old.shown)); END;
 CREATE TRIGGER services_keep BEFORE DELETE ON services BEGIN SELECT RAISE(ABORT, 'records are kept'); END;
 UPDATE meta SET value = '0' WHERE key = 'example_prices';
+";
+
+/// Version 4: a service can be deleted. It is only marked, so it can be restored.
+pub const SCHEMA_4: &str = "
+BEGIN;
+ALTER TABLE services ADD COLUMN removed INTEGER NOT NULL DEFAULT 0;
+PRAGMA user_version = 4;
+COMMIT;
 ";
 
 /// The owner's rate list: category, name, price rule, shown.

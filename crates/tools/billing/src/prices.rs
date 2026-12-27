@@ -12,6 +12,9 @@ use crate::store::Service;
 pub struct Editor {
     open: Option<Draft>,
     search: String,
+    /// The service whose Delete was pressed once.
+    confirm: Option<i64>,
+    show_deleted: bool,
 }
 
 struct Draft {
@@ -75,12 +78,18 @@ impl Billing {
         });
         self.service_form(ui);
         ui.separator();
+        if !self.removed.is_empty() {
+            let text = format!("Show deleted ({})", self.removed.len());
+            ui.checkbox(&mut self.prices.show_deleted, text);
+        }
+        // (id, delete or restore)
+        let mut remove = None;
 
         let search = self.prices.search.to_lowercase();
         let mut edit = None;
         egui::Grid::new("price_list")
             .striped(true)
-            .num_columns(5)
+            .num_columns(6)
             .show(ui, |ui| {
                 // Hidden ones go to the end.
                 let mut all: Vec<_> = self.services.iter().collect();
@@ -97,11 +106,49 @@ impl Billing {
                     ui.label(&s.category);
                     ui.label(s.rule.text());
                     ui.label(if s.shown { "" } else { "Hidden" });
+                    if self.prices.confirm != Some(s.id) {
+                        if ui.button("Delete").clicked() {
+                            self.prices.confirm = Some(s.id);
+                        }
+                    } else {
+                        let red = ui.visuals().error_fg_color;
+                        let sure = egui::RichText::new("Confirm delete").color(red);
+                        if ui.button(sure).clicked() {
+                            remove = Some((s.id, true));
+                        }
+                    }
                     ui.end_row();
+                }
+                if self.prices.show_deleted {
+                    for (id, name) in &self.removed {
+                        if ui.button("Restore").clicked() {
+                            remove = Some((*id, false));
+                        }
+                        ui.label(name);
+                        ui.label("Deleted");
+                        ui.end_row();
+                    }
                 }
             });
         if let Some(service) = edit {
             self.prices.open = Some(Draft::new(service));
+        }
+        if let Some((id, removed)) = remove
+            && let Some(store) = &self.store
+        {
+            match store.set_removed(id, removed) {
+                Ok(()) => {
+                    // A form left open on it would save over a deleted service.
+                    let open = self.prices.open.as_ref();
+                    if open.is_some_and(|d| d.service.id == id) {
+                        self.prices.open = None;
+                    }
+                    self.prices.confirm = None;
+                    self.error = None;
+                    self.reload();
+                }
+                Err(e) => self.report(&e),
+            }
         }
     }
 

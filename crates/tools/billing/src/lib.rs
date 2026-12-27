@@ -24,6 +24,7 @@ pub struct Billing {
     /// `None` if the records could not be opened; `error` then says why.
     store: Option<Store>,
     services: Vec<Service>,
+    removed: Vec<(i64, String)>,
     sale: sale::Sale,
     last: Option<Saved>,
     most_used: Vec<String>,
@@ -57,6 +58,7 @@ impl Billing {
         let mut billing = Self {
             store: None,
             services: Vec::new(),
+            removed: Vec::new(),
             sale: sale::Sale::default(),
             last: None,
             most_used: Vec::new(),
@@ -103,6 +105,7 @@ impl Billing {
                 store.services()?,
                 store.last_sale()?,
                 store.most_used()?,
+                store.removed_services()?,
                 store.get("backup_folder")?.unwrap_or_default(),
                 store.get("owner_pin")?.unwrap_or_default(),
                 store.customers()?,
@@ -111,7 +114,7 @@ impl Billing {
             ))
         };
         match read() {
-            Ok((services, last, most_used, folder, pin, customers, applications, day)) => {
+            Ok((services, last, most_used, removed, folder, pin, customers, applications, day)) => {
                 self.lock.stored = pin;
                 self.customers = customers;
                 self.applications = applications;
@@ -120,6 +123,7 @@ impl Billing {
                 self.services = services;
                 self.last = last;
                 self.most_used = most_used;
+                self.removed = removed;
                 self.backup_folder = folder.into();
             }
             Err(e) => self.report(&e),

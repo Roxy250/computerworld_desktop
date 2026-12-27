@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Price list: delete a service (asks once more) and restore it later.
 - Billing page replaces the sale panel: search, category tabs, most-used first, amounts editable.
 - Price list: the shop's rates loaded, with quantity, first-and-extra and per-minute pricing,
   categories and government fees; simpler list with one edit form.
