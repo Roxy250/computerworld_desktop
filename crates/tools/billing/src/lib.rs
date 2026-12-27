@@ -1,11 +1,13 @@
 //! Billing: the bill page, price list, day summary, customers, applications and the owner PIN.
 
 mod applications;
+mod bill;
 mod customers;
 mod lock;
 mod money;
 mod panel;
 mod prices;
+mod receipt;
 mod records;
 mod rule;
 mod sale;
@@ -31,6 +33,17 @@ pub struct Billing {
     /// Category shown on the bill page; empty is "Most used".
     category: String,
     search: String,
+    /// The row of the service list that Enter adds, once arrows or a search mark it.
+    picked: usize,
+    picking: bool,
+    cash_given: String,
+    held: Vec<sale::Sale>,
+    shop: receipt::Shop,
+    /// Receipts on one A4 sheet (4 or 6) and how many of this sheet are used.
+    per_page: usize,
+    receipt_used: usize,
+    whatsapp_phone: String,
+    printing: bill::Printing,
     /// Set when something was added to the bill from another page.
     show_bill: bool,
     backup_folder: PathBuf,
@@ -64,6 +77,15 @@ impl Billing {
             most_used: Vec::new(),
             category: String::new(),
             search: String::new(),
+            picked: 0,
+            picking: false,
+            cash_given: String::new(),
+            held: Vec::new(),
+            shop: receipt::Shop::default(),
+            per_page: 6,
+            receipt_used: 0,
+            whatsapp_phone: String::new(),
+            printing: bill::Printing::default(),
             show_bill: false,
             backup_folder: PathBuf::new(),
             error: None,
@@ -113,6 +135,22 @@ impl Billing {
                 store.day(self.date.unwrap_or_else(|| Local::now().date_naive()))?,
             ))
         };
+        let text = |key: &str| store.get(key).ok().flatten().unwrap_or_default();
+        self.shop = receipt::Shop {
+            name: store
+                .get("shop_name")
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| "Computer World".to_owned()),
+            address: text("shop_address"),
+            phone: text("shop_phone"),
+        };
+        self.per_page = if text("receipt_per_page") == "4" {
+            4
+        } else {
+            6
+        };
+        self.receipt_used = text("receipt_used").parse().unwrap_or(0) % self.per_page;
         match read() {
             Ok((services, last, most_used, removed, folder, pin, customers, applications, day)) => {
                 self.lock.stored = pin;
@@ -186,6 +224,7 @@ impl Billing {
             return;
         }
         self.pin_setting(ui);
+        self.receipt_setting(ui);
         let mut chosen = None;
         ui.horizontal(|ui| {
             ui.label("Folder for daily copies (for example in Google Drive)");
@@ -214,6 +253,50 @@ impl Billing {
             ui.label(self.backup_folder.to_string_lossy());
         }
         self.show_error(ui);
+    }
+
+    /// Heading and size of printed receipts.
+    fn receipt_setting(&mut self, ui: &mut egui::Ui) {
+        let mut save = false;
+        let mut per_page = self.per_page;
+        ui.label("Receipt heading (English letters)");
+        for (text, hint) in [
+            (&mut self.shop.name, "Shop name"),
+            (&mut self.shop.address, "Address"),
+            (&mut self.shop.phone, "Phone"),
+        ] {
+            let field = egui::TextEdit::singleline(text).hint_text(hint);
+            ui.add(field.desired_width(320.0));
+        }
+        ui.horizontal(|ui| {
+            ui.label("Receipts on one A4 sheet");
+            ui.selectable_value(&mut per_page, 4, "4");
+            ui.selectable_value(&mut per_page, 6, "6");
+            save = ui.button("Save receipt settings").clicked();
+        });
+        let resized = per_page != self.per_page;
+        if resized {
+            // The used part of the old layout does not fit the new one.
+            self.per_page = per_page;
+            self.receipt_used = 0;
+        }
+        if !(save || resized) {
+            return;
+        }
+        let Some(store) = &self.store else { return };
+        let saved = [
+            ("shop_name", self.shop.name.clone()),
+            ("shop_address", self.shop.address.clone()),
+            ("shop_phone", self.shop.phone.clone()),
+            ("receipt_per_page", self.per_page.to_string()),
+            ("receipt_used", self.receipt_used.to_string()),
+        ]
+        .iter()
+        .try_for_each(|(key, value)| store.set(key, value));
+        match saved {
+            Ok(()) => self.error = None,
+            Err(e) => self.report(&e),
+        }
     }
 
     fn show_error(&self, ui: &mut egui::Ui) {

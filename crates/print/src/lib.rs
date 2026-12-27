@@ -14,7 +14,7 @@ pub mod store;
 
 pub use image::RgbImage;
 pub use raster::RasterPdf;
-pub use sheet::{Picture, Sheet};
+pub use sheet::{Font, Picture, Sheet};
 pub use source::Source;
 
 /// A rectangle from its top-left corner.

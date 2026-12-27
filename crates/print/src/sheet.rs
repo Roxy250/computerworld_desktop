@@ -2,17 +2,24 @@ use cw_core::Result;
 use image::RgbImage;
 use krilla::Document;
 use krilla::color::luma;
-use krilla::geom::{Path, PathBuilder, Rect, Size, Transform};
+use krilla::geom::{Path, PathBuilder, Point, Rect, Size, Transform};
 use krilla::image::Image;
 use krilla::num::NormalizedF32;
 use krilla::page::PageSettings;
-use krilla::paint::{FillRule, Stroke, StrokeDash};
+use krilla::paint::{Fill, FillRule, Stroke, StrokeDash};
 use krilla::surface::Surface;
+use krilla::text::TextDirection;
 
 use crate::Area;
 use crate::source::{Source, invalid};
 
 enum Item {
+    Text {
+        font: Font,
+        text: String,
+        at: (f32, f32),
+        size: f32,
+    },
     Card {
         source: Source,
         crop: Area,
@@ -41,6 +48,16 @@ enum Item {
         gray: f32,
         width: f32,
     },
+}
+
+/// A TrueType font for `Sheet::text`; only the letters used go into the PDF.
+#[derive(Clone)]
+pub struct Font(krilla::text::Font);
+
+impl Font {
+    pub fn new(data: Vec<u8>) -> Option<Self> {
+        krilla::text::Font::new(data.into(), 0).map(Self)
+    }
 }
 
 /// A picture ready to be placed any number of times; it is stored once.
@@ -166,6 +183,16 @@ impl Sheet {
         });
     }
 
+    /// One line of black text; `at` is the left end of its baseline.
+    pub fn text(&mut self, font: &Font, text: &str, at: (f32, f32), size: f32) {
+        self.push(Item::Text {
+            font: font.clone(),
+            text: text.to_owned(),
+            at,
+            size,
+        });
+    }
+
     /// The finished PDF file.
     pub fn finish(self) -> Result<Vec<u8>> {
         let mut doc = Document::new();
@@ -211,6 +238,23 @@ fn outline(gray: f32, width: f32, dash: Option<(f32, f32)>) -> Stroke {
 
 fn draw(surface: &mut Surface<'_>, item: &Item, page_width: f32) -> Result<()> {
     match item {
+        Item::Text {
+            font,
+            text,
+            at,
+            size,
+        } => {
+            surface.set_stroke(None);
+            surface.set_fill(Some(Fill::default()));
+            surface.draw_text(
+                Point::from_xy(at.0, at.1),
+                font.0.clone(),
+                *size,
+                text,
+                false,
+                TextDirection::Auto,
+            );
+        }
         Item::Card {
             source,
             crop,

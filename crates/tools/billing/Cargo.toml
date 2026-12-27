@@ -7,8 +7,11 @@ publish.workspace = true
 [dependencies]
 chrono.workspace = true
 cw-core.workspace = true
+cw-print.workspace = true
+cw-printui.workspace = true
 cw-ui.workspace = true
-egui.workspace = true
+# Its built-in fonts are also what receipts are printed with.
+egui = { workspace = true, features = ["default_fonts"] }
 rusqlite.workspace = true
 
 [lints]

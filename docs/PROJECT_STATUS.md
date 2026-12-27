@@ -58,6 +58,11 @@ CPU core busy; cause not found, waiting for the owner to say what was running.**
 - To confirm with the owner: slab rate applies to the whole quantity (21 B/W = 84, less than 20 =
   100); two-sided quantity counts sheets; internet over 60 minutes repeats the table; "Colour Print /
   Xerox 20" imported hidden as it differs from the slab table.
+- Keys on the Billing page: letters search, arrows choose, Enter adds or takes cash, digits and
+  + - set the quantity, Esc clears, F2 opens it.
+- Receipts: A4 slots filled bottom row first, one per sale, position remembered, so the same sheet
+  is fed again; heading edited in Settings. WhatsApp opens `wa.me` with the bill typed. Held bills
+  live in memory only. Receipt text is Latin-script only (Hack font); `Sheet::text` in `cw-print`.
 - Day summary: any day's cash, UPI and per-service totals, sale list, cancel.
 - Customers: name, phone, village, note; search and edit.
 - Applications: customer, what for, number, status, due date (late ones marked), fee. "Add to sale"

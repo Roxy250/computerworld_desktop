@@ -4,6 +4,7 @@ use chrono::NaiveDate;
 use cw_core::{AppError, Result};
 use rusqlite::params;
 
+use crate::receipt::Receipt;
 use crate::store::{Store, fail, now};
 
 pub const STATUSES: [&str; 4] = ["Pending", "Submitted", "Done", "Delivered"];
@@ -194,6 +195,38 @@ impl Store {
         Ok(())
     }
 
+    /// A saved sale as it goes on a receipt.
+    pub fn receipt(&self, id: i64) -> Result<Receipt> {
+        let mut receipt = self
+            .db
+            .query_row(
+                "SELECT substr(at, 1, 16), method, total FROM sales WHERE id = ?1",
+                [id],
+                |r| {
+                    Ok(Receipt {
+                        number: id,
+                        at: r.get(0)?,
+                        method: r.get(1)?,
+                        total: r.get(2)?,
+                        items: Vec::new(),
+                    })
+                },
+            )
+            .map_err(fail)?;
+        let mut query = self
+            .db
+            .prepare(
+                "SELECT name, qty, COALESCE(amount, qty * price) FROM sale_lines
+                 WHERE sale_id = ?1 ORDER BY rowid",
+            )
+            .map_err(fail)?;
+        let rows = query
+            .query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .map_err(fail)?;
+        receipt.items = rows.collect::<rusqlite::Result<_>>().map_err(fail)?;
+        Ok(receipt)
+    }
+
     pub fn day(&self, date: NaiveDate) -> Result<Day> {
         let like = format!("{date}%");
         let mut day = Day::default();
@@ -275,7 +308,9 @@ mod tests {
             cost: 300,
             application: None,
         }];
-        store.record(&line, Method::Cash).unwrap();
+        let first = store.record(&line, Method::Cash).unwrap();
+        let receipt = store.receipt(first).unwrap();
+        assert_eq!(receipt.items, vec![("Scan".to_owned(), 2, 1500)]);
         let wrong = store.record(&line, Method::Upi).unwrap();
         store.cancel(wrong).unwrap();
         let day = store.day(Local::now().date_naive()).unwrap();

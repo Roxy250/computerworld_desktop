@@ -114,6 +114,11 @@ impl Sale {
         }
     }
 
+    /// Changes the line that typed digits change.
+    pub fn bump(&mut self, by: i32) {
+        self.change(self.active, by);
+    }
+
     pub fn set_qty(&mut self, index: usize, qty: u32) {
         if let Some(line) = self.lines.get_mut(index)
             && line.application.is_none()
