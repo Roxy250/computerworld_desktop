@@ -1,4 +1,4 @@
-//! Billing: price list, sale panel, day summary, customers, applications and the owner PIN.
+//! Billing: the bill page, price list, day summary, customers, applications and the owner PIN.
 
 mod applications;
 mod customers;
@@ -7,7 +7,9 @@ mod money;
 mod panel;
 mod prices;
 mod records;
+mod rule;
 mod sale;
+mod schema;
 mod store;
 mod summary;
 
@@ -24,12 +26,17 @@ pub struct Billing {
     services: Vec<Service>,
     sale: sale::Sale,
     last: Option<Saved>,
-    examples: bool,
+    most_used: Vec<String>,
+    /// Category shown on the bill page; empty is "Most used".
+    category: String,
+    search: String,
+    /// Set when something was added to the bill from another page.
+    show_bill: bool,
     backup_folder: PathBuf,
     error: Option<String>,
     other_name: String,
     other_amount: String,
-    prices: prices::Drafts,
+    prices: prices::Editor,
     lock: lock::Lock,
     /// Day shown in the summary; `None` is today.
     date: Option<NaiveDate>,
@@ -52,12 +59,15 @@ impl Billing {
             services: Vec::new(),
             sale: sale::Sale::default(),
             last: None,
-            examples: false,
+            most_used: Vec::new(),
+            category: String::new(),
+            search: String::new(),
+            show_bill: false,
             backup_folder: PathBuf::new(),
             error: None,
             other_name: String::new(),
             other_amount: String::new(),
-            prices: prices::Drafts::default(),
+            prices: prices::Editor::default(),
             lock: lock::Lock::default(),
             date: None,
             day: Day::default(),
@@ -92,7 +102,7 @@ impl Billing {
             Ok((
                 store.services()?,
                 store.last_sale()?,
-                store.get("example_prices")?.as_deref() == Some("1"),
+                store.most_used()?,
                 store.get("backup_folder")?.unwrap_or_default(),
                 store.get("owner_pin")?.unwrap_or_default(),
                 store.customers()?,
@@ -101,7 +111,7 @@ impl Billing {
             ))
         };
         match read() {
-            Ok((services, last, examples, folder, pin, customers, applications, day)) => {
+            Ok((services, last, most_used, folder, pin, customers, applications, day)) => {
                 self.lock.stored = pin;
                 self.customers = customers;
                 self.applications = applications;
@@ -109,11 +119,16 @@ impl Billing {
                 self.day_date = self.date.unwrap_or_else(|| Local::now().date_naive());
                 self.services = services;
                 self.last = last;
-                self.examples = examples;
+                self.most_used = most_used;
                 self.backup_folder = folder.into();
             }
             Err(e) => self.report(&e),
         }
+    }
+
+    /// True once after another page asked for the bill to be shown.
+    pub fn take_show_bill(&mut self) -> bool {
+        std::mem::take(&mut self.show_bill)
     }
 
     fn load_day(&mut self, date: NaiveDate) {

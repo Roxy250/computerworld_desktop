@@ -1,18 +1,54 @@
-//! The Price list page.
+//! The Price list page: a plain list, and one form for adding or changing.
 
-use std::collections::HashMap;
-
-use cw_ui::widgets;
 use egui::{TextEdit, Ui};
 
 use crate::Billing;
 use crate::money;
+use crate::rule::Rule;
+use crate::store::Service;
 
-const NAME_SIZE: [f32; 2] = [220.0, cw_ui::tokens::ROW_HEIGHT];
-
-/// What is being typed, per service; 0 is the new one.
+/// The form, when open; price and fee stay as typed until saved.
 #[derive(Default)]
-pub struct Drafts(HashMap<i64, (String, String)>);
+pub struct Editor {
+    open: Option<Draft>,
+    search: String,
+}
+
+struct Draft {
+    service: Service,
+    price: String,
+    fee: String,
+}
+
+impl Draft {
+    fn new(service: Service) -> Self {
+        let price = if service.id == 0 {
+            String::new()
+        } else {
+            service.rule.text()
+        };
+        let fee = if service.cost > 0 {
+            money::plain(service.cost)
+        } else {
+            String::new()
+        };
+        Self {
+            service,
+            price,
+            fee,
+        }
+    }
+
+    fn read(&self) -> Result<Service, &'static str> {
+        let mut service = self.service.clone();
+        service.rule = Rule::parse(&self.price).ok_or("Check the price. See the examples.")?;
+        service.cost = match self.fee.trim() {
+            "" | "0" => 0,
+            text => money::parse(text).ok_or("Enter the government fee as an amount.")?,
+        };
+        Ok(service)
+    }
+}
 
 impl Billing {
     pub fn price_list(&mut self, ui: &mut Ui) {
@@ -20,64 +56,108 @@ impl Billing {
             return;
         }
         self.show_error(ui);
-        // (service, name, price text, shown)
-        let mut save = None;
-        egui::Grid::new("price_list").striped(true).show(ui, |ui| {
-            ui.strong("Service");
-            ui.strong("Price ₹");
-            ui.strong("On sale panel");
-            ui.end_row();
-            for service in &self.services {
-                let stored = (service.name.clone(), money::plain(service.price));
-                let mut draft = self
-                    .prices
-                    .0
-                    .get(&service.id)
-                    .cloned()
-                    .unwrap_or_else(|| stored.clone());
-                ui.add_sized(NAME_SIZE, TextEdit::singleline(&mut draft.0));
-                ui.add(TextEdit::singleline(&mut draft.1).desired_width(70.0));
-                let mut shown = service.shown;
-                if ui.checkbox(&mut shown, "").changed() {
-                    save = Some((Some(service.id), stored.0.clone(), stored.1.clone(), shown));
-                }
-                if draft != stored {
-                    if ui.button("Save").clicked() {
-                        save = Some((Some(service.id), draft.0.clone(), draft.1.clone(), shown));
-                    }
-                    self.prices.0.insert(service.id, draft);
-                } else {
-                    self.prices.0.remove(&service.id);
-                }
-                ui.end_row();
-            }
-            let new = self.prices.0.entry(0).or_default();
-            ui.add_sized(
-                NAME_SIZE,
-                TextEdit::singleline(&mut new.0).hint_text("New service"),
+        ui.horizontal(|ui| {
+            ui.add(
+                TextEdit::singleline(&mut self.prices.search)
+                    .hint_text("Search service or category")
+                    .desired_width(300.0),
             );
-            ui.add(TextEdit::singleline(&mut new.1).desired_width(70.0));
-            ui.label("");
-            if widgets::secondary_button(ui, "Add").clicked() {
-                save = Some((None, new.0.clone(), new.1.clone(), true));
+            if ui.button("New service").clicked() {
+                self.prices.open = Some(Draft::new(Service {
+                    id: 0,
+                    name: String::new(),
+                    category: String::new(),
+                    rule: Rule::Flat(0),
+                    cost: 0,
+                    shown: true,
+                }));
             }
-            ui.end_row();
         });
-        let Some((id, name, price, shown)) = save else {
+        self.service_form(ui);
+        ui.separator();
+
+        let search = self.prices.search.to_lowercase();
+        let mut edit = None;
+        egui::Grid::new("price_list")
+            .striped(true)
+            .num_columns(5)
+            .show(ui, |ui| {
+                // Hidden ones go to the end.
+                let mut all: Vec<_> = self.services.iter().collect();
+                all.sort_by_key(|s| !s.shown);
+                for s in all {
+                    let text = format!("{} {}", s.name, s.category).to_lowercase();
+                    if !search.split_whitespace().all(|w| text.contains(w)) {
+                        continue;
+                    }
+                    if ui.button("Edit").clicked() {
+                        edit = Some(s.clone());
+                    }
+                    ui.label(&s.name);
+                    ui.label(&s.category);
+                    ui.label(s.rule.text());
+                    ui.label(if s.shown { "" } else { "Hidden" });
+                    ui.end_row();
+                }
+            });
+        if let Some(service) = edit {
+            self.prices.open = Some(Draft::new(service));
+        }
+    }
+
+    fn service_form(&mut self, ui: &mut Ui) {
+        let Some(draft) = &mut self.prices.open else {
             return;
         };
-        let Some(price) = money::parse(&price) else {
-            self.error = Some("Enter a price, such as 5 or 7.50.".to_owned());
+        let (mut save, mut close) = (false, false);
+        ui.separator();
+        ui.strong(if draft.service.id == 0 {
+            "New service"
+        } else {
+            "Change service"
+        });
+        ui.horizontal_wrapped(|ui| {
+            for (text, hint, width) in [
+                (&mut draft.service.name, "Name", 280.0),
+                (&mut draft.service.category, "Category", 180.0),
+                (&mut draft.price, "Price", 260.0),
+                (&mut draft.fee, "Govt fee ₹", 90.0),
+            ] {
+                ui.add(
+                    TextEdit::singleline(text)
+                        .hint_text(hint)
+                        .desired_width(width),
+                );
+            }
+        });
+        ui.label(
+            "Price: 20  |  1=5, 21=4 (rate by quantity)  |  25 +5 (first, each extra)  |  \
+             min 15=10, 30=20 (by minutes)",
+        );
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut draft.service.shown, "Show on the bill page");
+            save = ui.button("Save").clicked();
+            close = ui.button("Close").clicked();
+        });
+        if close {
+            self.prices.open = None;
+            self.error = None;
             return;
+        }
+        if !save {
+            return;
+        }
+        let service = match draft.read() {
+            Ok(service) => service,
+            Err(message) => {
+                self.error = Some(message.to_owned());
+                return;
+            }
         };
         let Some(store) = &self.store else { return };
-        match store.save_service(id, &name, price, shown) {
+        match store.save_service(&service) {
             Ok(()) => {
-                // Ticking the box keeps what is still being typed.
-                let typed = id.and_then(|id| self.prices.0.get(&id));
-                if typed.is_none_or(|t| money::parse(&t.1) == Some(price) && t.0 == name) {
-                    self.prices.0.remove(&id.unwrap_or(0));
-                }
+                self.prices.open = None;
                 self.error = None;
                 self.reload();
             }

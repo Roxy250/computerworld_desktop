@@ -1,21 +1,36 @@
-//! The sale being made, before it is saved.
+//! The bill being made, before it is saved.
 
-use crate::money::MAX_PAISE;
+use crate::rule::Rule;
 
 pub const MAX_QTY: u32 = 9999;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
     pub name: String,
-    pub price: i64,
+    pub rule: Rule,
     pub qty: u32,
+    /// Amount typed at the counter in place of the price list's.
+    pub custom: Option<i64>,
+    /// Government fee per piece, kept out of the shop's earning.
+    pub cost: i64,
     /// The application whose fee this is; marked paid with the sale.
     pub application: Option<i64>,
 }
 
 impl Line {
     pub fn total(&self) -> i64 {
-        self.price * i64::from(self.qty)
+        self.custom.unwrap_or_else(|| self.rule.total(self.qty))
+    }
+
+    /// Rate per piece (or per minute) as recorded.
+    pub fn price(&self) -> i64 {
+        self.total() / i64::from(self.qty.max(1))
+    }
+
+    /// A changed quantity goes back to the price list's amount.
+    fn set_qty(&mut self, qty: u32) {
+        self.qty = qty.clamp(1, MAX_QTY);
+        self.custom = None;
     }
 }
 
@@ -29,28 +44,28 @@ pub struct Sale {
 }
 
 impl Sale {
-    /// Adds one; the same item at the same price joins its line.
-    pub fn add(&mut self, name: &str, price: i64) {
-        let found = self
-            .lines
-            .iter()
-            .position(|l| l.application.is_none() && l.name == name && l.price == price);
-        match found {
-            Some(i) => {
-                self.lines[i].qty = (self.lines[i].qty + 1).min(MAX_QTY);
-                self.active = i;
-            }
-            None => {
-                self.lines.push(Line {
-                    name: name.to_owned(),
-                    price: price.min(MAX_PAISE),
-                    qty: 1,
-                    application: None,
-                });
-                self.active = self.lines.len() - 1;
-            }
-        }
+    fn push(&mut self, line: Line) {
+        self.lines.push(line);
+        self.active = self.lines.len() - 1;
         self.typing = false;
+    }
+
+    /// Adds one; the same item joins its line unless its amount was changed.
+    pub fn add(&mut self, name: &str, rule: &Rule, cost: i64) {
+        let found = self.lines.iter().position(|l| {
+            l.application.is_none() && l.custom.is_none() && l.name == name && &l.rule == rule
+        });
+        match found {
+            Some(i) => self.change(i, 1),
+            None => self.push(Line {
+                name: name.to_owned(),
+                rule: rule.clone(),
+                qty: rule.step(),
+                custom: None,
+                cost,
+                application: None,
+            }),
+        }
     }
 
     /// An application's fee, added once however often it is tapped.
@@ -62,14 +77,14 @@ impl Sale {
         {
             return;
         }
-        self.lines.push(Line {
+        self.push(Line {
             name: name.to_owned(),
-            price,
+            rule: Rule::Flat(price),
             qty: 1,
+            custom: None,
+            cost: 0,
             application: Some(application),
         });
-        self.active = self.lines.len() - 1;
-        self.typing = false;
     }
 
     /// A typed digit replaces the quantity; further digits extend it.
@@ -81,17 +96,29 @@ impl Sale {
         let qty = if typing { line.qty * 10 + digit } else { digit };
         if qty > 0 && qty <= MAX_QTY {
             if line.application.is_none() {
-                line.qty = qty;
+                line.set_qty(qty);
             }
             self.typing = true;
         }
     }
 
+    /// `by` steps of the line: one piece, or one block of minutes.
     pub fn change(&mut self, index: usize, by: i32) {
         if let Some(line) = self.lines.get_mut(index)
             && line.application.is_none()
         {
-            line.qty = line.qty.saturating_add_signed(by).clamp(1, MAX_QTY);
+            let by = by.saturating_mul(line.rule.step() as i32);
+            line.set_qty(line.qty.saturating_add_signed(by));
+            self.active = index;
+            self.typing = false;
+        }
+    }
+
+    pub fn set_qty(&mut self, index: usize, qty: u32) {
+        if let Some(line) = self.lines.get_mut(index)
+            && line.application.is_none()
+        {
+            line.set_qty(qty);
             self.active = index;
             self.typing = false;
         }
@@ -115,19 +142,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tapping_and_typing_set_quantities() {
+    fn quantities_slabs_and_changed_amounts() {
         let mut sale = Sale::default();
-        sale.add("Print", 500);
-        sale.add("Print", 500);
+        let print = Rule::parse("1=5, 21=4").unwrap();
+        sale.add("Print", &print, 0);
+        sale.add("Print", &print, 0);
         assert_eq!(sale.total(), 1000);
-        sale.type_digit(1);
         sale.type_digit(2);
-        assert_eq!(sale.total(), 6000);
-        sale.add("Scan", 1000);
-        sale.type_digit(0);
-        assert_eq!(sale.total(), 7000);
-        sale.change(1, -5);
+        sale.type_digit(5);
+        assert_eq!((sale.total(), sale.lines[0].price()), (10000, 400));
+        sale.lines[0].custom = Some(9000);
+        assert_eq!(sale.total(), 9000);
+        sale.change(0, -1);
+        assert_eq!(sale.total(), 9600);
+        let net = Rule::parse("min 15=10, 30=20").unwrap();
+        sale.add("Net", &net, 0);
+        sale.change(1, 1);
+        assert_eq!(sale.lines[1].qty, 30);
         sale.remove(0);
-        assert_eq!(sale.total(), 1000);
+        assert_eq!(sale.total(), 2000);
     }
 }

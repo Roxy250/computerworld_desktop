@@ -49,8 +49,15 @@ names, and replaced the Windows print dialog with an in-app print window with pr
 CPU core busy; cause not found, waiting for the owner to say what was running.**
 
 **Stage 5 (billing): all five parts built, waiting for the owner's check** (`crates/tools/billing`).
-- Price list; sale panel on every page (F2): tap a service, type a quantity, Enter = cash, or UPI;
-  any typed amount; cancel the last sale. Service prices seeded on first run are examples only.
+- Billing page (F2): category tabs, search, most-used first; bill on the right. Digits set the
+  quantity, Enter = cash, or UPI. Any line's amount can be changed by anyone.
+- Price list: 116 services loaded from the owner's file and slab tables (`catalog.tsv`, inserted once
+  when the database is created or upgraded; later changes are made in the app). Price text: `20`,
+  `1=5, 21=4` (whole quantity at that rate), `25 +5` (first, each extra), `min 15=10, 30=20`.
+- Government fee per service (to be filled in by the owner); day summary shows earning without it.
+- To confirm with the owner: slab rate applies to the whole quantity (21 B/W = 84, less than 20 =
+  100); two-sided quantity counts sheets; internet over 60 minutes repeats the table; "Colour Print /
+  Xerox 20" imported hidden as it differs from the slab table.
 - Day summary: any day's cash, UPI and per-service totals, sale list, cancel.
 - Customers: name, phone, village, note; search and edit.
 - Applications: customer, what for, number, status, due date (late ones marked), fee. "Add to sale"

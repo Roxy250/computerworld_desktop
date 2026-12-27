@@ -42,6 +42,13 @@ impl Billing {
             rupees(day.cash),
             rupees(day.upi)
         ));
+        if day.fees > 0 {
+            ui.label(format!(
+                "Government fees {}    Your earning {}",
+                rupees(day.fees),
+                rupees(day.cash + day.upi - day.fees)
+            ));
+        }
         ui.separator();
         egui::Grid::new("day_services")
             .striped(true)

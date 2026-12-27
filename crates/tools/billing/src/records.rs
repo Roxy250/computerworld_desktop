@@ -71,6 +71,8 @@ pub struct Day {
     pub upi: i64,
     /// Name, quantity and amount.
     pub services: Vec<(String, i64, i64)>,
+    /// Government fees inside the totals.
+    pub fees: i64,
 }
 
 impl Store {
@@ -229,7 +231,7 @@ impl Store {
         let mut query = self
             .db
             .prepare(
-                "SELECT l.name, SUM(l.qty), SUM(l.qty * l.price) FROM sales s
+                "SELECT l.name, SUM(l.qty), SUM(COALESCE(l.amount, l.qty * l.price)) FROM sales s
                  JOIN sale_lines l ON l.sale_id = s.id
                  WHERE s.at LIKE ?1 AND s.cancelled_at IS NULL GROUP BY l.name ORDER BY 3 DESC",
             )
@@ -238,6 +240,16 @@ impl Store {
             .query_map([&like], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .map_err(fail)?;
         day.services = rows.collect::<rusqlite::Result<_>>().map_err(fail)?;
+        day.fees = self
+            .db
+            .query_row(
+                "SELECT COALESCE(SUM(l.cost * l.qty), 0) FROM sales s
+                 JOIN sale_lines l ON l.sale_id = s.id
+                 WHERE s.at LIKE ?1 AND s.cancelled_at IS NULL",
+                [&like],
+                |r| r.get(0),
+            )
+            .map_err(fail)?;
         Ok(day)
     }
 }
@@ -257,16 +269,18 @@ mod tests {
         let mut store = Store::open(Path::new(":memory:")).unwrap();
         let line = [Line {
             name: "Scan".to_owned(),
-            price: 1000,
+            rule: crate::rule::Rule::Flat(1000),
             qty: 2,
+            custom: Some(1500),
+            cost: 300,
             application: None,
         }];
         store.record(&line, Method::Cash).unwrap();
         let wrong = store.record(&line, Method::Upi).unwrap();
         store.cancel(wrong).unwrap();
         let day = store.day(Local::now().date_naive()).unwrap();
-        assert_eq!((day.cash, day.upi, day.sales.len()), (2000, 0, 2));
-        assert_eq!(day.services, vec![("Scan".to_owned(), 2, 2000)]);
+        assert_eq!((day.cash, day.fees, day.sales.len()), (1500, 600, 2));
+        assert_eq!(day.services, vec![("Scan".to_owned(), 2, 1500)]);
     }
 
     #[test]

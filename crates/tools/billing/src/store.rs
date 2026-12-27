@@ -7,68 +7,9 @@ use chrono::Local;
 use cw_core::{AppError, Result, files};
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::rule::Rule;
 use crate::sale::Line;
-
-const VERSION: i64 = 2;
-
-/// Version 2: customers, applications, and a copy of every record kept before it is changed.
-const SCHEMA_2: &str = "
-BEGIN;
-CREATE TABLE customers (
-    id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL, village TEXT NOT NULL,
-    note TEXT NOT NULL, added TEXT NOT NULL);
-CREATE TABLE applications (
-    id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id),
-    title TEXT NOT NULL, number TEXT NOT NULL, status TEXT NOT NULL, due TEXT,
-    fee INTEGER NOT NULL, paid INTEGER NOT NULL, added TEXT NOT NULL);
-CREATE TABLE changes (at TEXT NOT NULL, kind TEXT NOT NULL, row_id INTEGER NOT NULL, old TEXT NOT NULL);
-CREATE INDEX sales_at ON sales(at);
-CREATE TABLE sale_fees (sale_id INTEGER NOT NULL REFERENCES sales(id),
-    application_id INTEGER NOT NULL REFERENCES applications(id));
-CREATE TRIGGER fees_keep BEFORE DELETE ON sale_fees BEGIN SELECT RAISE(ABORT, 'records are kept'); END;
-CREATE TRIGGER services_old BEFORE UPDATE ON services BEGIN
-    INSERT INTO changes VALUES (datetime('now', 'localtime'), 'service', old.id,
-        json_object('name', old.name, 'price', old.price, 'shown', old.shown)); END;
-CREATE TRIGGER customers_old BEFORE UPDATE ON customers BEGIN
-    INSERT INTO changes VALUES (datetime('now', 'localtime'), 'customer', old.id,
-        json_object('name', old.name, 'phone', old.phone, 'village', old.village, 'note', old.note)); END;
-CREATE TRIGGER applications_old BEFORE UPDATE ON applications BEGIN
-    INSERT INTO changes VALUES (datetime('now', 'localtime'), 'application', old.id,
-        json_object('customer', old.customer_id, 'title', old.title, 'number', old.number,
-            'status', old.status, 'due', old.due, 'fee', old.fee, 'paid', old.paid)); END;
-CREATE TRIGGER services_keep BEFORE DELETE ON services BEGIN SELECT RAISE(ABORT, 'records are kept'); END;
-CREATE TRIGGER customers_keep BEFORE DELETE ON customers BEGIN SELECT RAISE(ABORT, 'records are kept'); END;
-CREATE TRIGGER applications_keep BEFORE DELETE ON applications
-    BEGIN SELECT RAISE(ABORT, 'records are kept'); END;
-CREATE TRIGGER changes_keep BEFORE DELETE ON changes BEGIN SELECT RAISE(ABORT, 'records are kept'); END;
-PRAGMA user_version = 2;
-COMMIT;
-";
-
-const SCHEMA: &str = "
-BEGIN;
-CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE services (
-    id INTEGER PRIMARY KEY, name TEXT NOT NULL, price INTEGER NOT NULL CHECK (price > 0),
-    shown INTEGER NOT NULL DEFAULT 1);
-CREATE TABLE sales (
-    id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, method TEXT NOT NULL,
-    total INTEGER NOT NULL, cancelled_at TEXT);
-CREATE TABLE sale_lines (
-    sale_id INTEGER NOT NULL REFERENCES sales(id), name TEXT NOT NULL,
-    price INTEGER NOT NULL, qty INTEGER NOT NULL);
-CREATE TRIGGER sales_keep BEFORE DELETE ON sales BEGIN SELECT RAISE(ABORT, 'sales are kept'); END;
-CREATE TRIGGER sales_fixed BEFORE UPDATE OF id, at, method, total ON sales
-    BEGIN SELECT RAISE(ABORT, 'sales cannot be edited'); END;
-CREATE TRIGGER lines_keep BEFORE DELETE ON sale_lines BEGIN SELECT RAISE(ABORT, 'sales are kept'); END;
-CREATE TRIGGER lines_fixed BEFORE UPDATE ON sale_lines
-    BEGIN SELECT RAISE(ABORT, 'sales cannot be edited'); END;
-INSERT INTO services (name, price) VALUES
-    ('B/W print', 500), ('Colour print', 1000), ('Xerox', 200), ('Lamination', 3000), ('Scan', 1000);
-INSERT INTO meta VALUES ('example_prices', '1');
-PRAGMA user_version = 1;
-COMMIT;
-";
+use crate::schema::{CATALOG, SCHEMA, SCHEMA_2, SCHEMA_3, VERSION};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
@@ -87,9 +28,13 @@ impl Method {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Service {
+    /// 0 for one not saved yet.
     pub id: i64,
     pub name: String,
-    pub price: i64,
+    pub category: String,
+    pub rule: Rule,
+    /// Government fee included in the price.
+    pub cost: i64,
     pub shown: bool,
 }
 
@@ -113,6 +58,38 @@ pub(crate) fn now() -> String {
     Local::now().format("%Y-%m-%d %H:%M:%S").to_string()
 }
 
+/// All of it or nothing: a failure leaves the records at the old version.
+fn upgrade_3(db: &Connection) -> Result<()> {
+    db.execute_batch(SCHEMA_3).map_err(fail)?;
+    let mut insert = db
+        .prepare(
+            "INSERT INTO services (category, name, rule, price, shown) VALUES (?1, ?2, ?3, ?4, ?5)",
+        )
+        .map_err(fail)?;
+    for row in CATALOG.lines() {
+        let mut part = row.split('\t');
+        let (Some(category), Some(name), Some(text), Some(shown)) =
+            (part.next(), part.next(), part.next(), part.next())
+        else {
+            continue;
+        };
+        let Some(rule) = Rule::parse(text) else {
+            continue;
+        };
+        insert
+            .execute(params![
+                category,
+                name,
+                rule.text(),
+                rule.headline(),
+                shown == "1"
+            ])
+            .map_err(fail)?;
+    }
+    db.execute_batch("PRAGMA user_version = 3; COMMIT;")
+        .map_err(fail)
+}
+
 impl Store {
     /// Creates the file on first use. A damaged or newer file is an error and is left alone.
     pub fn open(path: &Path) -> Result<Self> {
@@ -125,26 +102,27 @@ impl Store {
         let version: i64 = db
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .map_err(fail)?;
-        match version {
-            0 => {
-                db.execute_batch(SCHEMA).map_err(fail)?;
-                db.execute_batch(SCHEMA_2).map_err(fail)?;
+        if version > VERSION {
+            return Err(AppError::InvalidInput(
+                "These billing records were made by a newer version of the app.".to_owned(),
+            ));
+        }
+        if version > 0 && version < VERSION {
+            // A copy beside the records, in case the upgrade goes wrong.
+            let copy = path.with_file_name(format!("billing before update {VERSION}.db"));
+            if !copy.exists() {
+                db.execute("VACUUM INTO ?1", [copy.to_string_lossy()])
+                    .map_err(fail)?;
             }
-            1 => {
-                // A copy beside the records, in case the upgrade goes wrong.
-                let copy = path.with_file_name("billing before update.db");
-                if !copy.exists() {
-                    db.execute("VACUUM INTO ?1", [copy.to_string_lossy()])
-                        .map_err(fail)?;
-                }
-                db.execute_batch(SCHEMA_2).map_err(fail)?;
-            }
-            VERSION => {}
-            _ => {
-                return Err(AppError::InvalidInput(
-                    "These billing records were made by a newer version of the app.".to_owned(),
-                ));
-            }
+        }
+        if version == 0 {
+            db.execute_batch(SCHEMA).map_err(fail)?;
+        }
+        if version < 2 {
+            db.execute_batch(SCHEMA_2).map_err(fail)?;
+        }
+        if version < 3 {
+            upgrade_3(&db)?;
         }
         Ok(Self { db })
     }
@@ -152,39 +130,77 @@ impl Store {
     pub fn services(&self) -> Result<Vec<Service>> {
         let mut query = self
             .db
-            .prepare("SELECT id, name, price, shown FROM services ORDER BY id")
+            .prepare(
+                "SELECT id, name, category, price, rule, cost, shown FROM services ORDER BY id",
+            )
             .map_err(fail)?;
         let rows = query
             .query_map([], |r| {
+                let price = r.get(3)?;
+                let rule: String = r.get(4)?;
                 Ok(Service {
                     id: r.get(0)?,
                     name: r.get(1)?,
-                    price: r.get(2)?,
-                    shown: r.get(3)?,
+                    category: r.get(2)?,
+                    rule: Rule::parse(&rule).unwrap_or(Rule::Flat(price)),
+                    cost: r.get(5)?,
+                    shown: r.get(6)?,
                 })
             })
             .map_err(fail)?;
         rows.collect::<rusqlite::Result<_>>().map_err(fail)
     }
 
-    /// Adds a service (`id` none) or changes one. Old sales keep their own name and price.
-    pub fn save_service(&self, id: Option<i64>, name: &str, price: i64, shown: bool) -> Result<()> {
-        let name = name.trim();
+    /// Names sold most often in the last 90 days.
+    pub fn most_used(&self) -> Result<Vec<String>> {
+        let mut query = self
+            .db
+            .prepare(
+                "SELECT l.name FROM sales s JOIN sale_lines l ON l.sale_id = s.id
+                 WHERE s.cancelled_at IS NULL AND s.at >= date('now', 'localtime', '-90 days')
+                 GROUP BY l.name ORDER BY COUNT(*) DESC LIMIT 18",
+            )
+            .map_err(fail)?;
+        let rows = query.query_map([], |r| r.get(0)).map_err(fail)?;
+        rows.collect::<rusqlite::Result<_>>().map_err(fail)
+    }
+
+    /// Adds a service (`id` 0) or changes one. Old sales keep their own name and price.
+    pub fn save_service(&self, service: &Service) -> Result<()> {
+        let name = service.name.trim();
         if name.is_empty() {
             return Err(AppError::InvalidInput("Enter a service name.".to_owned()));
         }
-        match id {
-            Some(id) => self.db.execute(
-                "UPDATE services SET name = ?1, price = ?2, shown = ?3 WHERE id = ?4",
-                params![name, price, shown, id],
-            ),
-            None => self.db.execute(
-                "INSERT INTO services (name, price, shown) VALUES (?1, ?2, ?3)",
-                params![name, price, shown],
-            ),
+        let category = match service.category.trim() {
+            "" => "Other",
+            category => category,
+        };
+        let values = params![
+            name,
+            category,
+            service.rule.headline(),
+            service.rule.text(),
+            service.cost,
+            service.shown,
+        ];
+        if service.id == 0 {
+            self.db.execute(
+                "INSERT INTO services (name, category, price, rule, cost, shown)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                values,
+            )
+        } else {
+            self.db.execute(
+                &format!(
+                    "UPDATE services SET name = ?1, category = ?2, price = ?3, rule = ?4,
+                     cost = ?5, shown = ?6 WHERE id = {}",
+                    service.id
+                ),
+                values,
+            )
         }
         .map_err(fail)?;
-        self.set("example_prices", "0")
+        Ok(())
     }
 
     pub fn record(&mut self, lines: &[Line], method: Method) -> Result<i64> {
@@ -201,8 +217,16 @@ impl Store {
         let id = tx.last_insert_rowid();
         for line in lines {
             tx.execute(
-                "INSERT INTO sale_lines VALUES (?1, ?2, ?3, ?4)",
-                params![id, line.name, line.price, line.qty],
+                "INSERT INTO sale_lines (sale_id, name, price, qty, amount, cost)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    id,
+                    line.name,
+                    line.price(),
+                    line.qty,
+                    line.total(),
+                    line.cost
+                ],
             )
             .map_err(fail)?;
             if let Some(application) = line.application {
@@ -304,8 +328,10 @@ mod tests {
     fn line() -> Line {
         Line {
             name: "Xerox".to_owned(),
-            price: 200,
+            rule: Rule::Flat(200),
             qty: 3,
+            custom: None,
+            cost: 0,
             application: None,
         }
     }
@@ -347,8 +373,16 @@ mod tests {
         drop(old);
         let store = Store::open(&path).unwrap();
         assert_eq!(store.last_sale().unwrap().unwrap().total, 5);
-        assert!(dir.join("billing before update.db").exists());
-        store.save_service(Some(1), "Print", 700, true).unwrap();
+        assert!(dir.join("billing before update 3.db").exists());
+        let services = store.services().unwrap();
+        let rows = CATALOG.lines().count();
+        assert_eq!(
+            services.len(),
+            5 + rows,
+            "every catalogue row must be readable"
+        );
+        assert!(services[..5].iter().all(|s| !s.shown));
+        store.save_service(&services[5]).unwrap();
         let kept: i64 = store
             .db
             .query_row("SELECT COUNT(*) FROM changes", [], |r| r.get(0))

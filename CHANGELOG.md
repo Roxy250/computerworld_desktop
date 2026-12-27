@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Billing page replaces the sale panel: search, category tabs, most-used first, amounts editable.
+- Price list: the shop's rates loaded, with quantity, first-and-extra and per-minute pricing,
+  categories and government fees; simpler list with one edit form.
 - Billing: day summary with sale list and cancel, customers, application tracker (fee can be added
   to a sale) and an owner PIN.
 - Billing, step 1: price list and a sale panel (F2) with cash/UPI, cancel last sale, and daily

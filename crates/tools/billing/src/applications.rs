@@ -230,6 +230,7 @@ impl Billing {
         if let Some(a) = charge {
             // Marked paid only when the sale is saved.
             self.sale.add_fee(&a.title, a.fee, a.id);
+            self.show_bill = true;
         }
     }
 }

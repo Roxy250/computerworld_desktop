@@ -160,15 +160,15 @@ impl App {
             ui.horizontal(|ui| {
                 ui.heading(self.page.title());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F2))
-                        | ui.selectable_label(self.settings.bill_panel_visible, "Sale (F2)")
-                            .clicked()
-                    {
-                        self.settings.bill_panel_visible = !self.settings.bill_panel_visible;
+                    if ui.button("New bill (F2)").clicked() {
+                        self.page = Page::Billing;
                     }
                 });
             });
         });
+        if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F2)) {
+            self.page = Page::Billing;
+        }
     }
 
     fn show_page(&mut self, ui: &mut egui::Ui) {
@@ -314,16 +314,17 @@ impl eframe::App for App {
         // Side panels first, so they run the full height of the window.
         self.show_sidebar(ui);
         self.show_header(ui);
-        if self.settings.bill_panel_visible {
-            egui::Panel::right("sale")
-                .exact_size(cw_ui::tokens::BILL_PANEL_WIDTH)
-                .resizable(false)
-                .show(ui, |ui| self.billing.sale_panel(ui));
-        }
-
         egui::CentralPanel::default().show(ui, |ui| {
-            self.show_page(ui);
+            // The bill page lays itself out and scrolls its own parts.
+            if self.page == Page::Billing {
+                self.billing.bill_page(ui);
+            } else {
+                self.show_page(ui);
+            }
         });
+        if self.billing.take_show_bill() {
+            self.page = Page::Billing;
+        }
 
         if self.settings.theme != previous.theme {
             theme::apply(&ctx, self.settings.theme);
@@ -345,6 +346,7 @@ fn short_page_label(page: Page) -> &'static str {
         Page::Media => "ME",
         Page::Qr => "QR",
         Page::Documents => "DO",
+        Page::Billing => "BL",
         Page::PriceList => "PL",
         Page::Customers => "CU",
         Page::Applications => "AP",
@@ -377,6 +379,7 @@ fn tools_for_page(page: Page) -> Option<&'static [&'static str]> {
         | Page::Pdf
         | Page::Media
         | Page::Qr
+        | Page::Billing
         | Page::PriceList
         | Page::Customers
         | Page::Applications
