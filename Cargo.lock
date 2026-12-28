@@ -326,6 +326,7 @@ dependencies = [
  "cw-billing",
  "cw-converter",
  "cw-core",
+ "cw-documents",
  "cw-forms",
  "cw-idcards",
  "cw-media",
@@ -455,6 +456,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "cw-documents"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "cw-core",
+ "cw-print",
+ "cw-printui",
+ "cw-ui",
+ "egui",
+ "serde",
+ "toml",
+]
+
+[[package]]
 name = "cw-forms"
 version = "0.1.0"
 dependencies = [
@@ -513,6 +528,7 @@ dependencies = [
  "image",
  "jpeg-encoder",
  "krilla",
+ "rustybuzz",
 ]
 
 [[package]]

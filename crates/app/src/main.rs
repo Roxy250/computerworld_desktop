@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use cw_billing::Billing;
 use cw_converter::ConverterScreen;
 use cw_core::{Page, Settings, ThemeChoice, data_dir, logging};
+use cw_documents::TreeScreen;
 use cw_forms::FormsScreen;
 use cw_idcards::IdCardsScreen;
 use cw_media::MediaScreen;
@@ -41,6 +42,7 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             theme::apply(&cc.egui_ctx, settings.theme);
+            cw_documents::install_screen_font(&cc.egui_ctx);
             cc.egui_ctx
                 .set_zoom_factor(settings.zoom_percent as f32 / 100.0);
 
@@ -66,6 +68,7 @@ struct App {
     converter: ConverterScreen,
     media: MediaScreen,
     billing: Billing,
+    family_tree: TreeScreen,
 }
 
 impl App {
@@ -85,6 +88,7 @@ impl App {
             converter: ConverterScreen::default(),
             media: MediaScreen::default(),
             billing,
+            family_tree: TreeScreen::default(),
         }
     }
 
@@ -199,6 +203,10 @@ impl App {
                 }
             }
             Page::Qr => self.qr.show(ui),
+            Page::Documents => {
+                self.family_tree.show(ui);
+                ui.weak("Resume builder: coming next.");
+            }
             Page::PriceList => self.billing.price_list(ui),
             Page::Customers => self.billing.customers_page(ui),
             Page::Applications => self.billing.applications_page(ui),
@@ -374,11 +382,11 @@ fn theme_label(theme: ThemeChoice) -> &'static str {
 fn tools_for_page(page: Page) -> Option<&'static [&'static str]> {
     match page {
         Page::IdCards => Some(&["Aadhaar", "Ayushman", "E-Shram", "EPIC", "Senior Citizen"]),
-        Page::Documents => Some(&["Family tree", "Resume"]),
         Page::Photos
         | Page::Pdf
         | Page::Media
         | Page::Qr
+        | Page::Documents
         | Page::Billing
         | Page::PriceList
         | Page::Customers
@@ -396,7 +404,6 @@ mod tests {
     #[test]
     fn tool_pages_have_the_expected_number_of_entries() {
         assert_eq!(tools_for_page(Page::IdCards).map_or(0, <[_]>::len), 5);
-        assert_eq!(tools_for_page(Page::Documents).map_or(0, <[_]>::len), 2);
     }
 
     #[test]
