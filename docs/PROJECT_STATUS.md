@@ -82,6 +82,18 @@ CPU core busy; cause not found, waiting for the owner to say what was running.**
 - Next: owner's check; restoring a backup from inside the app; several PCs on the local network.
 - Later PCs must go through one PC that holds the database, never a shared database file.
 
+**Stage 6 (documents): family tree built 28 Dec, waiting for the owner's check** (`crates/tools/documents`).
+Resume builder not started.
+- Sidebar Documents: people on the left, live preview on the right. One-family (5 generations) or
+  two-sided; English or Kannada headings and relations; 4 themes; Legal, A4, A3; one page.
+- ID and death certificate numbers are printed only: not in saved `.tree` files, not in Save PDF, and
+  the sheet is not kept for reprinting.
+- Fonts from the PC: Kedage, else Nirmala UI, for Kannada (also added as a screen fallback font); Segoe
+  UI and Georgia for English. Kedage itself not yet tried.
+- `cw-print` gained `fill_rect`, `text_rgb` and `Font::width` (`rustybuzz`, already built by krilla).
+- Known: one spouse per person; in two-sided trees my own brothers, sisters and children are not drawn.
+- To check: Kannada relation words, fonts, printing on Legal.
+
 **Owner's feedback, 26 Dec (rules for every screen):** preview appears by itself on the right half;
 show errors and warnings only, no success messages; the bill panel stays hidden until billing is built;
 one-time choices (Ayushman back page) live in Settings. A4 passport fills the page (30) shared between

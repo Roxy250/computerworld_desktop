@@ -119,23 +119,8 @@ impl TreeScreen {
         }
         if open {
             ui.group(|ui| {
-                person_fields(ui, "member", &mut node.member, &options);
-                if two_sided
-                    && ui
-                        .checkbox(&mut node.my_parent, "My father or mother")
-                        .changed()
-                {
-                    ui.ctx().request_repaint();
-                }
                 // My parent's husband or wife is on the other side.
                 let mine = two_sided && node.my_parent;
-                if !mine {
-                    ui.checkbox(&mut node.married, "Married");
-                    if node.married {
-                        ui.strong("Husband / wife");
-                        person_fields(ui, "spouse", &mut node.spouse, &options);
-                    }
-                }
                 ui.horizontal(|ui| {
                     if node.married && !mine && path.len() + 1 < MAX_GENERATIONS {
                         if secondary_button(ui, "+ Son").clicked() {
@@ -149,6 +134,21 @@ impl TreeScreen {
                         *change = Some(Change::Remove(path.clone()));
                     }
                 });
+                person_fields(ui, "member", &mut node.member, &options);
+                if two_sided
+                    && ui
+                        .checkbox(&mut node.my_parent, "My father or mother")
+                        .changed()
+                {
+                    ui.ctx().request_repaint();
+                }
+                if !mine {
+                    ui.checkbox(&mut node.married, "Married");
+                    if node.married {
+                        ui.strong("Husband / wife");
+                        person_fields(ui, "spouse", &mut node.spouse, &options);
+                    }
+                }
             });
         }
         let count = if node.married && !(two_sided && node.my_parent) {

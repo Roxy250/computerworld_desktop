@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Documents: family tree (Vamshavruksha) maker with Kannada names, one-family or two-sided, live
+  preview, print, Save PDF and saved tree files.
 - Billing page: categories on the left, services as a list, one row per bill item, keyboard keys,
   cash-return calculator, held bills, receipts (4 or 6 per A4, one at a time) and WhatsApp bills.
 - Price list: delete a service (asks once more) and restore it later.
