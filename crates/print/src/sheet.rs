@@ -1,7 +1,9 @@
+use std::sync::Arc;
+
 use cw_core::Result;
 use image::RgbImage;
 use krilla::Document;
-use krilla::color::luma;
+use krilla::color::{luma, rgb};
 use krilla::geom::{Path, PathBuilder, Point, Rect, Size, Transform};
 use krilla::image::Image;
 use krilla::num::NormalizedF32;
@@ -19,6 +21,11 @@ enum Item {
         text: String,
         at: (f32, f32),
         size: f32,
+        rgb: [u8; 3],
+    },
+    Fill {
+        area: Area,
+        rgb: [u8; 3],
     },
     Card {
         source: Source,
@@ -52,11 +59,26 @@ enum Item {
 
 /// A TrueType font for `Sheet::text`; only the letters used go into the PDF.
 #[derive(Clone)]
-pub struct Font(krilla::text::Font);
+pub struct Font(krilla::text::Font, Arc<Vec<u8>>);
 
 impl Font {
     pub fn new(data: Vec<u8>) -> Option<Self> {
-        krilla::text::Font::new(data.into(), 0).map(Self)
+        let data = Arc::new(data);
+        let font = krilla::text::Font::new(data.as_ref().clone().into(), 0)?;
+        Some(Self(font, data))
+    }
+
+    /// How wide `text` is at `size`, shaped the same way it is printed.
+    pub fn width(&self, text: &str, size: f32) -> f32 {
+        let Some(face) = rustybuzz::Face::from_slice(&self.1, 0) else {
+            return 0.0;
+        };
+        let mut buffer = rustybuzz::UnicodeBuffer::new();
+        buffer.push_str(text);
+        buffer.guess_segment_properties();
+        let shaped = rustybuzz::shape(&face, &[], buffer);
+        let units: i32 = shaped.glyph_positions().iter().map(|g| g.x_advance).sum();
+        units as f32 * size / face.units_per_em() as f32
     }
 }
 
@@ -185,11 +207,22 @@ impl Sheet {
 
     /// One line of black text; `at` is the left end of its baseline.
     pub fn text(&mut self, font: &Font, text: &str, at: (f32, f32), size: f32) {
+        self.text_rgb(font, text, at, size, [0; 3]);
+    }
+
+    /// A solid rectangle.
+    pub fn fill_rect(&mut self, area: Area, rgb: [u8; 3]) {
+        self.push(Item::Fill { area, rgb });
+    }
+
+    /// `text` in a colour.
+    pub fn text_rgb(&mut self, font: &Font, text: &str, at: (f32, f32), size: f32, rgb: [u8; 3]) {
         self.push(Item::Text {
             font: font.clone(),
             text: text.to_owned(),
             at,
             size,
+            rgb,
         });
     }
 
@@ -209,6 +242,14 @@ impl Sheet {
         }
         doc.finish()
             .map_err(|_| invalid("Could not build the PDF; one of the input files is not usable"))
+    }
+}
+
+fn solid(rgb_values: [u8; 3]) -> Fill {
+    let [r, g, b] = rgb_values;
+    Fill {
+        paint: rgb::Color::new(r, g, b).into(),
+        ..Fill::default()
     }
 }
 
@@ -243,9 +284,10 @@ fn draw(surface: &mut Surface<'_>, item: &Item, page_width: f32) -> Result<()> {
             text,
             at,
             size,
+            rgb,
         } => {
             surface.set_stroke(None);
-            surface.set_fill(Some(Fill::default()));
+            surface.set_fill(Some(solid(*rgb)));
             surface.draw_text(
                 Point::from_xy(at.0, at.1),
                 font.0.clone(),
@@ -254,6 +296,11 @@ fn draw(surface: &mut Surface<'_>, item: &Item, page_width: f32) -> Result<()> {
                 false,
                 TextDirection::Auto,
             );
+        }
+        Item::Fill { area, rgb } => {
+            surface.set_stroke(None);
+            surface.set_fill(Some(solid(*rgb)));
+            surface.draw_path(&rect_path(*area)?);
         }
         Item::Card {
             source,

@@ -26,6 +26,7 @@ crate allowed to use `unsafe`. Tools never depend on each other. `cw-print` take
 - When porting a Python tool, check whether there is a better approach and tell the owner.
 - Tools never overwrite a customer's original; several results go into a folder under new names.
 - JPEGs are written with `jpeg-encoder` (4:2:0, smaller files than `image` makes).
+- Text in generated documents uses fonts already on the PC (none shipped), one per script run.
 - Media work is done by `ffmpeg` and `yt-dlp` as child processes, only while a job runs.
 - Billing records: SQLite (`rusqlite`, bundled), only inside `cw-billing`'s `store.rs`.
 - `cw-print` also holds what every tool shares after building a sheet: previews, printing (centred,

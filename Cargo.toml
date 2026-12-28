@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/ui", "crates/print", "crates/winprint", "crates/tools/idcards", "crates/tools/photos", "crates/tools/converter", "crates/tools/media", "crates/tools/forms", "crates/printui", "crates/tools/sheets", "crates/tools/qr", "crates/tools/billing", "crates/app"]
+members = ["crates/core", "crates/ui", "crates/print", "crates/winprint", "crates/tools/idcards", "crates/tools/photos", "crates/tools/converter", "crates/tools/media", "crates/tools/forms", "crates/printui", "crates/tools/sheets", "crates/tools/qr", "crates/tools/billing", "crates/tools/documents", "crates/app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -22,6 +22,7 @@ cw-sheets = { path = "crates/tools/sheets" }
 cw-printui = { path = "crates/printui" }
 cw-qr = { path = "crates/tools/qr" }
 cw-billing = { path = "crates/tools/billing" }
+cw-documents = { path = "crates/tools/documents" }
 # Billing records. SQLite is compiled into the app, so there is no DLL to ship.
 rusqlite = { version = "0.44", features = ["bundled"] }
 qrcode = { version = "0.14", default-features = false }
@@ -37,6 +38,8 @@ hayro = "=0.10.0"
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
 # JPEG writing with 4:2:0 colour, for smaller files than `image` can make.
 jpeg-encoder = "0.7"
+# Measures shaped text (Kannada). krilla already builds it.
+rustybuzz = "0.20"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 # Windows file dialogs.
 rfd = "=0.18.0"
