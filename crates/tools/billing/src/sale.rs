@@ -68,6 +68,16 @@ impl Sale {
         }
     }
 
+    /// Adds `qty` of an item whose quantity was chosen first, such as minutes.
+    pub fn add_many(&mut self, name: &str, rule: &Rule, cost: i64, qty: u32) {
+        self.add(name, rule, cost);
+        let extra = qty.saturating_sub(rule.step());
+        if let Some(line) = self.lines.get(self.active) {
+            let all = line.qty.saturating_add(extra);
+            self.set_qty(self.active, all);
+        }
+    }
+
     /// An application's fee, added once however often it is tapped.
     pub fn add_fee(&mut self, name: &str, price: i64, application: i64) {
         if self

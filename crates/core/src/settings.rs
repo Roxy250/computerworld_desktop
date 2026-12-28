@@ -13,8 +13,8 @@ use crate::{AppError, Result};
 #[serde(rename_all = "lowercase")]
 pub enum ThemeChoice {
     /// Follow the Windows setting.
-    #[default]
     System,
+    #[default]
     Light,
     Dark,
 }
@@ -36,7 +36,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            theme: ThemeChoice::System,
+            theme: ThemeChoice::Light,
             zoom_percent: 100,
             sidebar_collapsed: false,
             bill_panel_visible: true,

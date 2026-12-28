@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- New look: light theme by default with one accent colour, grouped side menu with icons, Windows' Segoe UI.
+- Billing page: service cards. Similar services share a card (Xerox, Print, Internet, Aadhaar and so on);
+  resting the pointer on a card shows its choices and prices, a click keeps it open.
 - Documents: family tree (Vamshavruksha) maker with Kannada names, one-family or two-sided, live
   preview, print, Save PDF and saved tree files.
 - Billing page: categories on the left, services as a list, one row per bill item, keyboard keys,

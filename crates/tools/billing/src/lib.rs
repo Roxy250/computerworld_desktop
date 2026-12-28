@@ -2,7 +2,9 @@
 
 mod applications;
 mod bill;
+mod cards;
 mod customers;
+mod groups;
 mod lock;
 mod money;
 mod panel;
@@ -50,6 +52,9 @@ pub struct Billing {
     error: Option<String>,
     other_name: String,
     other_amount: String,
+    /// The "Other item" boxes are tucked away until asked for.
+    other_open: bool,
+    cards: cards::Cards,
     prices: prices::Editor,
     lock: lock::Lock,
     /// Day shown in the summary; `None` is today.
@@ -91,6 +96,8 @@ impl Billing {
             error: None,
             other_name: String::new(),
             other_amount: String::new(),
+            other_open: false,
+            cards: cards::Cards::default(),
             prices: prices::Editor::default(),
             lock: lock::Lock::default(),
             date: None,

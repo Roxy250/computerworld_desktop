@@ -45,8 +45,8 @@ fn apply_palette_to_style(style: &mut Style, palette: &Palette, dark_mode: bool)
     visuals.dark_mode = dark_mode;
     // No override_text_color: it would paint selected items black on black.
     visuals.panel_fill = palette.background;
-    visuals.window_fill = palette.background;
-    visuals.extreme_bg_color = palette.side;
+    visuals.window_fill = palette.card;
+    visuals.extreme_bg_color = palette.card;
     visuals.faint_bg_color = palette.side;
 
     visuals.window_corner_radius = radius;
@@ -60,14 +60,14 @@ fn apply_palette_to_style(style: &mut Style, palette: &Palette, dark_mode: bool)
     visuals.widgets.noninteractive.corner_radius = radius;
 
     visuals.widgets.inactive.bg_fill = palette.side;
-    visuals.widgets.inactive.weak_bg_fill = palette.background;
+    visuals.widgets.inactive.weak_bg_fill = palette.card;
     visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, palette.line);
     visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, palette.text);
     visuals.widgets.inactive.corner_radius = radius;
 
     visuals.widgets.hovered.bg_fill = palette.side;
     visuals.widgets.hovered.weak_bg_fill = palette.side;
-    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, palette.text);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, palette.accent);
     visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, palette.text);
     visuals.widgets.hovered.corner_radius = radius;
 
@@ -76,15 +76,15 @@ fn apply_palette_to_style(style: &mut Style, palette: &Palette, dark_mode: bool)
     for state in [&mut visuals.widgets.active, &mut visuals.widgets.open] {
         state.bg_fill = palette.line;
         state.weak_bg_fill = palette.line;
-        state.bg_stroke = Stroke::new(1.0, palette.text);
+        state.bg_stroke = Stroke::new(1.0, palette.accent);
         state.fg_stroke = Stroke::new(1.0, palette.text);
         state.corner_radius = radius;
     }
 
-    visuals.selection.bg_fill = palette.text;
-    visuals.selection.stroke = Stroke::new(1.0, palette.background);
+    visuals.selection.bg_fill = palette.tint;
+    visuals.selection.stroke = Stroke::new(1.0, palette.accent);
 
-    visuals.hyperlink_color = palette.text;
+    visuals.hyperlink_color = palette.accent;
     visuals.warn_fg_color = palette.warn;
     visuals.error_fg_color = palette.error;
 
@@ -106,4 +106,27 @@ pub fn apply(ctx: &egui::Context, choice: ThemeChoice) {
         ThemeChoice::Light => egui::ThemePreference::Light,
         ThemeChoice::Dark => egui::ThemePreference::Dark,
     });
+}
+
+/// Uses Windows' own Segoe UI when the PC has it. Nothing is shipped with the app,
+/// and egui's fonts stay behind it for anything it lacks. Call once at start.
+pub fn install_fonts(ctx: &egui::Context) {
+    use egui::epaint::text::{FontInsert, FontPriority, InsertFontFamily};
+    let Some(windows) = std::env::var_os("WINDIR") else {
+        return;
+    };
+    let path = std::path::Path::new(&windows)
+        .join("Fonts")
+        .join("segoeui.ttf");
+    let Ok(data) = std::fs::read(path) else {
+        return;
+    };
+    ctx.add_font(FontInsert::new(
+        "segoe",
+        egui::FontData::from_owned(data),
+        vec![InsertFontFamily {
+            family: FontFamily::Proportional,
+            priority: FontPriority::Highest,
+        }],
+    ));
 }

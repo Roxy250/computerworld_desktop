@@ -1,13 +1,13 @@
-//! The Billing page: categories, a list of services, and the bill.
+//! The Billing page: search, categories and service cards on the left, the bill on
+//! the right. Searching or using the arrows shows a plain list instead.
 
 use egui::{Align, Event, Id, Key, Layout, Modifiers, TextEdit, Ui};
 
 use crate::Billing;
+use crate::groups::{self, Kind};
 use crate::store::Method;
 
-const BILL_WIDTH: f32 = 420.0;
-const CATEGORY_WIDTH: f32 = 140.0;
-const MOST_USED: usize = 18;
+const MOST_USED_CARDS: usize = 15;
 
 fn search_id() -> Id {
     Id::unique("bill_search")
@@ -15,16 +15,17 @@ fn search_id() -> Id {
 
 impl Billing {
     pub fn bill_page(&mut self, ui: &mut Ui) {
+        // Esc closes an open card before it does anything else.
+        if ui.input(|i| i.key_pressed(Key::Escape)) && self.cards.close() {
+            ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+        }
         self.keys(ui);
         let mut pay = None;
         egui::Panel::right("bill")
-            .exact_size(BILL_WIDTH)
+            .exact_size(cw_ui::tokens::BILL_PANEL_WIDTH)
             .resizable(false)
+            .show_separator_line(false)
             .show(ui, |ui| self.bill(ui, &mut pay));
-        egui::Panel::left("categories")
-            .exact_size(CATEGORY_WIDTH)
-            .resizable(false)
-            .show(ui, |ui| self.categories(ui));
         egui::CentralPanel::default().show(ui, |ui| self.picker(ui, &mut pay));
         if let Some(method) = pay {
             self.save(method);
@@ -65,6 +66,7 @@ impl Billing {
         }
     }
 
+    /// Categories as a row of chips above the cards.
     fn categories(&mut self, ui: &mut Ui) {
         let mut names: Vec<&str> = Vec::new();
         for service in self.services.iter().filter(|s| s.shown) {
@@ -73,23 +75,21 @@ impl Billing {
             }
         }
         let mut chosen = None;
-        egui::ScrollArea::vertical()
-            .id_salt("category_scroll")
-            .show(ui, |ui| {
-                ui.with_layout(Layout::top_down_justified(Align::LEFT), |ui| {
-                    let all = std::iter::once(("", "Most used"));
-                    for (key, text) in all.chain(names.iter().map(|n| (*n, *n))) {
-                        if ui.selectable_label(self.category == key, text).clicked() {
-                            chosen = Some(key.to_owned());
-                        }
-                    }
-                });
-            });
+        ui.horizontal_wrapped(|ui| {
+            let all = std::iter::once(("", "Most used"));
+            for (key, text) in all.chain(names.iter().map(|n| (*n, *n))) {
+                let button = egui::Button::new(text).selected(self.category == key);
+                if ui.add(button).clicked() {
+                    chosen = Some(key.to_owned());
+                }
+            }
+        });
         if let Some(category) = chosen {
             self.category = category;
             self.search.clear();
             self.picked = 0;
             self.picking = false;
+            self.cards.close();
         }
     }
 
@@ -136,14 +136,16 @@ impl Billing {
         let search = ui.add(
             TextEdit::singleline(&mut self.search)
                 .id(search_id())
-                .hint_text("Type to search. Arrows choose, Enter adds")
+                .hint_text("Search services")
+                .margin(egui::Margin::same(cw_ui::tokens::SPACE as i8))
                 .desired_width(f32::INFINITY),
         );
         if search.changed() {
             self.picked = 0;
         }
         let entered = search.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-        ui.separator();
+        self.categories(ui);
+        ui.add_space(cw_ui::tokens::SPACE);
 
         let words: Vec<String> = self
             .search
@@ -168,7 +170,6 @@ impl Billing {
                 let rank = self.most_used.iter().position(|n| n == &s.name);
                 rank.unwrap_or(usize::MAX)
             });
-            all.truncate(MOST_USED);
             all
         };
         self.picked = self.picked.min(found.len().saturating_sub(1));
@@ -176,10 +177,33 @@ impl Billing {
 
         // Enter adds the marked row; with nothing marked it takes the cash.
         let mut add = None;
-        if entered || (enter && marking) {
+        if marking && (entered || enter) {
             add = found.get(self.picked).copied();
         } else if enter && !self.sale.lines.is_empty() {
             *pay = Some(Method::Cash);
+        }
+        if !marking {
+            let mut cards = groups::group(&found);
+            if self.category.is_empty() {
+                // Xerox, Print and Internet lead, then what sells most.
+                cards.sort_by_key(|g| match g.kind {
+                    Kind::Xerox => 0,
+                    Kind::Print => 1,
+                    Kind::Internet => 2,
+                    _ => 3,
+                });
+                cards.truncate(MOST_USED_CARDS);
+            }
+            if let Some((service, qty)) = self.cards.show(ui, &cards) {
+                match qty {
+                    Some(qty) => {
+                        self.sale
+                            .add_many(&service.name, &service.rule, service.cost, qty)
+                    }
+                    None => self.sale.add(&service.name, &service.rule, service.cost),
+                }
+            }
+            return;
         }
         egui::ScrollArea::vertical()
             .id_salt("service_list")

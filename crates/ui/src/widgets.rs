@@ -78,7 +78,7 @@ pub fn primary_button(ui: &mut Ui, text: &str) -> Response {
 
     let text_galley = ui
         .painter()
-        .layout_no_wrap(text.to_owned(), font_id, palette.background);
+        .layout_no_wrap(text.to_owned(), font_id, palette.on_accent);
     let desired_size = Vec2::new(
         (text_galley.size().x + tokens::SPACE * 3.0).max(tokens::BUTTON_HEIGHT * 2.0),
         tokens::BUTTON_HEIGHT,
@@ -87,9 +87,9 @@ pub fn primary_button(ui: &mut Ui, text: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(desired_size, Sense::click());
     if ui.is_rect_visible(rect) {
         let fill = if response.hovered() || response.is_pointer_button_down_on() {
-            palette.muted
+            palette.accent_hover
         } else {
-            palette.text
+            palette.accent
         };
         ui.painter().rect_filled(rect, radius, fill);
         let text_pos = pos2(
@@ -97,7 +97,7 @@ pub fn primary_button(ui: &mut Ui, text: &str) -> Response {
             rect.center().y - text_galley.size().y * 0.5,
         );
         ui.painter()
-            .galley(text_pos, text_galley, palette.background);
+            .galley(text_pos, text_galley, palette.on_accent);
     }
     response
 }
@@ -123,12 +123,10 @@ pub fn secondary_button(ui: &mut Ui, text: &str) -> Response {
 
     let (rect, response) = ui.allocate_exact_size(desired_size, Sense::click());
     if ui.is_rect_visible(rect) {
-        let (bg, border_color, fg) = if response.is_pointer_button_down_on() {
-            (palette.text, palette.text, palette.background)
-        } else if response.hovered() {
-            (palette.side, palette.text, palette.text)
+        let (bg, border_color, fg) = if response.is_pointer_button_down_on() || response.hovered() {
+            (palette.tint, palette.accent, palette.accent)
         } else {
-            (palette.background, palette.line, palette.text)
+            (palette.card, palette.line, palette.text)
         };
         ui.painter().rect_filled(rect, radius, bg);
         ui.painter().rect_stroke(
@@ -376,6 +374,32 @@ pub fn progress_row(ui: &mut Ui, done: usize, total: usize) -> bool {
     });
 
     cancelled
+}
+
+/// A white rounded box that groups things on the off-white page.
+pub fn card() -> impl Fn(&Ui) -> egui::Frame {
+    |ui: &Ui| {
+        let palette = current_palette(ui);
+        egui::Frame::new()
+            .fill(palette.card)
+            .stroke(Stroke::new(1.0, palette.line))
+            .corner_radius(CornerRadius::same(tokens::CARD_RADIUS))
+            .inner_margin(egui::Margin::same((tokens::SPACE * 1.5) as i8))
+    }
+}
+
+/// The one main action of a screen, when it should be large.
+pub fn big_button(ui: &mut Ui, text: &str, width: f32) -> Response {
+    let palette = current_palette(ui);
+    let label = RichText::new(text)
+        .color(palette.on_accent)
+        .size(tokens::TEXT_TITLE);
+    ui.add(
+        egui::Button::new(label)
+            .fill(palette.accent)
+            .stroke(Stroke::NONE)
+            .min_size(Vec2::new(width, tokens::BIG_BUTTON_HEIGHT)),
+    )
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@
 use cw_core::jobs::{JobHandle, JobUpdate, spawn};
 use cw_print::output;
 use cw_printui::{Choice, PrintWindow};
-use cw_ui::widgets;
+use cw_ui::{tokens, widgets};
 use egui::{Align, DragValue, Key, Layout, TextEdit, Ui};
 
 use crate::Billing;
@@ -25,38 +25,53 @@ pub struct Printing {
 
 impl Billing {
     pub(crate) fn bill(&mut self, ui: &mut Ui, pay: &mut Option<Method>) {
-        egui::Panel::bottom("bill_total").show(ui, |ui| {
-            self.show_error(ui);
-            ui.heading(format!("Total {}", rupees(self.sale.total())));
-            self.change_line(ui, pay);
-            let ready = !self.sale.lines.is_empty() && self.store.is_some();
-            ui.add_enabled_ui(ready, |ui| {
-                ui.horizontal(|ui| {
-                    if widgets::primary_button(ui, "Cash (Enter)").clicked() {
-                        *pay = Some(Method::Cash);
-                    }
-                    if widgets::secondary_button(ui, "UPI").clicked() {
-                        *pay = Some(Method::Upi);
-                    }
-                    if widgets::secondary_button(ui, "Hold").clicked() {
-                        self.held.push(std::mem::take(&mut self.sale));
-                        self.cash_given.clear();
-                    }
-                });
-            });
-            self.held_bills(ui);
-            self.last_sale(ui);
-        });
-        egui::CentralPanel::default().show(ui, |ui| {
-            ui.strong("Bill");
-            egui::ScrollArea::vertical()
-                .id_salt("bill_lines")
+        widgets::card()(ui).show(ui, |ui| {
+            ui.set_min_size(ui.available_size());
+            egui::Panel::bottom("bill_total")
+                .frame(egui::Frame::NONE)
+                .show(ui, |ui| self.bill_foot(ui, pay));
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
                 .show(ui, |ui| {
-                    self.lines(ui);
-                    ui.add_space(cw_ui::tokens::SPACE);
-                    self.other_line(ui);
+                    let title = egui::RichText::new("Bill").size(tokens::TEXT_TITLE);
+                    ui.label(title.strong());
+                    egui::ScrollArea::vertical()
+                        .id_salt("bill_lines")
+                        .show(ui, |ui| {
+                            self.lines(ui);
+                            self.other_line(ui);
+                        });
                 });
         });
+    }
+
+    fn bill_foot(&mut self, ui: &mut Ui, pay: &mut Option<Method>) {
+        ui.add_space(tokens::SPACE);
+        self.show_error(ui);
+        let total = format!("Total {}", rupees(self.sale.total()));
+        let total = egui::RichText::new(total).size(tokens::TEXT_TOTAL);
+        ui.label(total.strong());
+        self.change_line(ui, pay);
+        let ready = !self.sale.lines.is_empty() && self.store.is_some();
+        ui.add_enabled_ui(ready, |ui| {
+            ui.horizontal(|ui| {
+                let width = ui.available_width() * 0.65;
+                if widgets::big_button(ui, "Cash (Enter)", width).clicked() {
+                    *pay = Some(Method::Cash);
+                }
+                let upi = egui::Button::new("UPI")
+                    .min_size(egui::vec2(ui.available_width(), tokens::BIG_BUTTON_HEIGHT));
+                if ui.add(upi).clicked() {
+                    *pay = Some(Method::Upi);
+                }
+            });
+            if ui.link("Hold this bill").clicked() {
+                self.held.push(std::mem::take(&mut self.sale));
+                self.cash_given.clear();
+            }
+        });
+        self.held_bills(ui);
+        self.last_sale(ui);
     }
 
     /// Type what the customer gave to see what to return.
@@ -88,6 +103,7 @@ impl Billing {
     fn lines(&mut self, ui: &mut Ui) {
         let (mut change, mut set, mut amount, mut remove) = (None, None, None, None);
         for (index, line) in self.sale.lines.iter().enumerate() {
+            ui.add(egui::Label::new(&line.name).truncate());
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui.button("×").on_hover_text("Remove").clicked() {
@@ -99,7 +115,7 @@ impl Billing {
                         .range(0.0..=money::MAX_PAISE as f64 / 100.0)
                         .custom_formatter(|v, _| money::plain((v * 100.0).round() as i64))
                         .prefix("₹");
-                    let response = ui.add_sized([72.0, cw_ui::tokens::ROW_HEIGHT], field);
+                    let response = ui.add_sized([72.0, tokens::ROW_HEIGHT], field);
                     if response.on_hover_text("Click to change").changed() {
                         amount = Some((index, (value * 100.0).round() as i64));
                     }
@@ -115,9 +131,6 @@ impl Billing {
                     if ui.button("-").clicked() {
                         change = Some((index, -1));
                     }
-                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        ui.add(egui::Label::new(&line.name).truncate());
-                    });
                 });
             });
             ui.separator();
@@ -140,6 +153,10 @@ impl Billing {
 
     /// Any typed amount.
     fn other_line(&mut self, ui: &mut Ui) {
+        if !self.other_open {
+            self.other_open = ui.link("+ Other item").clicked();
+            return;
+        }
         ui.horizontal(|ui| {
             ui.add(
                 TextEdit::singleline(&mut self.other_name)

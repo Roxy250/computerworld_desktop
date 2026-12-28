@@ -1,6 +1,8 @@
 // Hide the console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod sidebar;
+
 use std::path::PathBuf;
 
 use cw_billing::Billing;
@@ -42,6 +44,7 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             theme::apply(&cc.egui_ctx, settings.theme);
+            theme::install_fonts(&cc.egui_ctx);
             cw_documents::install_screen_font(&cc.egui_ctx);
             cc.egui_ctx
                 .set_zoom_factor(settings.zoom_percent as f32 / 100.0);
@@ -110,61 +113,12 @@ impl App {
         }
     }
 
-    fn show_sidebar(&mut self, ui: &mut egui::Ui) {
-        let width = if self.settings.sidebar_collapsed {
-            cw_ui::tokens::SIDEBAR_COLLAPSED_WIDTH
-        } else {
-            cw_ui::tokens::SIDEBAR_WIDTH
-        };
-
-        egui::Panel::left("sidebar")
-            .exact_size(width)
-            .resizable(false)
-            .show(ui, |ui| {
-                if self.settings.sidebar_collapsed {
-                    // Narrow sidebar: less padding and no wrapping.
-                    ui.spacing_mut().button_padding.x = cw_ui::tokens::SPACE / 4.0;
-                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                }
-
-                if !self.settings.sidebar_collapsed {
-                    ui.strong("Computer World");
-                    ui.separator();
-                }
-
-                // Justified, so the highlight spans the sidebar.
-                ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
-                    for page in Page::ALL {
-                        let label = if self.settings.sidebar_collapsed {
-                            short_page_label(page)
-                        } else {
-                            page.title()
-                        };
-
-                        if ui.selectable_label(self.page == page, label).clicked() {
-                            self.page = page;
-                        }
-                    }
-                });
-
-                ui.separator();
-                let (arrow, hint) = if self.settings.sidebar_collapsed {
-                    (">>", "Expand sidebar")
-                } else {
-                    ("<< Collapse", "Collapse sidebar")
-                };
-                if ui.button(arrow).on_hover_text(hint).clicked() {
-                    self.settings.sidebar_collapsed = !self.settings.sidebar_collapsed;
-                }
-            });
-    }
-
     fn show_header(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("header").show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.heading(self.page.title());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("New bill (F2)").clicked() {
+                    if self.page != Page::Billing && ui.button("New bill (F2)").clicked() {
                         self.page = Page::Billing;
                     }
                 });
@@ -320,7 +274,10 @@ impl eframe::App for App {
         self.billing.tick(&ctx);
 
         // Side panels first, so they run the full height of the window.
-        self.show_sidebar(ui);
+        let collapsed = self.settings.sidebar_collapsed;
+        if sidebar::show(ui, &mut self.page, collapsed) {
+            self.settings.sidebar_collapsed = !collapsed;
+        }
         self.show_header(ui);
         egui::CentralPanel::default().show(ui, |ui| {
             // The bill page lays itself out and scrolls its own parts.
@@ -343,23 +300,6 @@ impl eframe::App for App {
         }
 
         self.persist_if_changed(&previous);
-    }
-}
-
-fn short_page_label(page: Page) -> &'static str {
-    match page {
-        Page::IdCards => "ID",
-        Page::Photos => "PH",
-        Page::Pdf => "PD",
-        Page::Media => "ME",
-        Page::Qr => "QR",
-        Page::Documents => "DO",
-        Page::Billing => "BL",
-        Page::PriceList => "PL",
-        Page::Customers => "CU",
-        Page::Applications => "AP",
-        Page::Summary => "DS",
-        Page::Settings => "SE",
     }
 }
 
