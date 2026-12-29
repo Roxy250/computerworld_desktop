@@ -106,6 +106,8 @@ file names (done, waiting for the owner's check). UI redesign: proposal sent, wa
 and waiting for the owner's approval of the screenshot; other screens follow one at a time. Cards are
 grouped from service names (`groups.rs`): "Name: choice" shares a card. Still needed from the owner:
 prices for B/W FS and A3 printing and for two-sided FS and A3 colour (greyed out until priced).
+Added 29 Dec on the same branch: rate per page, changeable total, UPI QR, card animation. To test on
+the PC: a ₹1 UPI payment with the owner's UPI ID entered in Settings.
 
 Source scripts are kept privately in the Claude Project.
 Not checked yet: startup time and RAM on the shop PC.

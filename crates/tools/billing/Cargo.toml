@@ -12,6 +12,7 @@ cw-printui.workspace = true
 cw-ui.workspace = true
 # Its built-in fonts are also what receipts are printed with.
 egui = { workspace = true, features = ["default_fonts"] }
+qrcode.workspace = true
 rusqlite.workspace = true
 
 [lints]

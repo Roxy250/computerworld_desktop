@@ -1,0 +1,126 @@
+//! UPI payment: a QR for the exact amount, confirmed by hand once the money arrives.
+
+use chrono::Local;
+use cw_ui::{tokens, widgets};
+use egui::{Color32, Id, Modal, RichText, Sense, Ui, pos2, vec2};
+use qrcode::{Color, QrCode};
+
+use crate::Billing;
+use crate::money::rupees;
+use crate::store::Method;
+
+const QR_SIZE: f32 = 300.0;
+
+/// The payment link UPI apps read.
+fn link(id: &str, paise: i64, reference: &str) -> String {
+    let amount = format!("{}.{:02}", paise / 100, paise % 100);
+    format!("upi://pay?pa={id}&pn=Paytm&am={amount}&cu=INR&tr={reference}&tn=Payment")
+}
+
+fn valid(id: &str) -> bool {
+    id.contains('@')
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "@.-_".contains(c))
+}
+
+/// Black on white with a quiet border, whatever the theme, so phones can read it.
+fn paint_qr(ui: &mut Ui, code: &QrCode) {
+    let (rect, _) = ui.allocate_exact_size(vec2(QR_SIZE, QR_SIZE), Sense::hover());
+    ui.painter().rect_filled(rect, 0.0, Color32::WHITE);
+    let width = code.width();
+    let cell = QR_SIZE / (width + 8) as f32;
+    for (index, colour) in code.to_colors().into_iter().enumerate() {
+        if colour == Color::Dark {
+            let x = rect.left() + cell * (index % width + 4) as f32;
+            let y = rect.top() + cell * (index / width + 4) as f32;
+            let square = egui::Rect::from_min_size(pos2(x, y), vec2(cell, cell));
+            ui.painter().rect_filled(square, 0.0, Color32::BLACK);
+        }
+    }
+}
+
+impl Billing {
+    pub(crate) fn start_upi(&mut self) {
+        self.cards.close();
+        // Unique for each payment request.
+        self.upi_ref = Some(format!("CW{}", Local::now().format("%Y%m%d%H%M%S")));
+    }
+
+    pub(crate) fn show_upi(&mut self, ctx: &egui::Context) {
+        let Some(reference) = &self.upi_ref else {
+            return;
+        };
+        let due = self.sale.due();
+        let code = valid(&self.upi_id)
+            .then(|| QrCode::new(link(&self.upi_id, due, reference)).ok())
+            .flatten();
+        let (mut received, mut back) = (false, false);
+        let shown = Modal::new(Id::unique("upi_qr")).show(ctx, |ui| {
+            ui.set_width(QR_SIZE);
+            ui.vertical_centered(|ui| {
+                let amount = RichText::new(rupees(due)).size(tokens::TEXT_TOTAL);
+                ui.label(amount.strong());
+                match &code {
+                    Some(code) => paint_qr(ui, code),
+                    None => {
+                        let text = "No QR: the owner can add the UPI ID in Settings.";
+                        ui.colored_label(ui.visuals().warn_fg_color, text);
+                    }
+                }
+                ui.label("Check the payment alert before confirming.");
+                received = widgets::big_button(ui, "Payment received", QR_SIZE).clicked();
+                back = ui.button("Back").clicked();
+            });
+        });
+        // A click beside the window does not close it; Esc does.
+        let escaped = shown.is_top_modal && ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        if received {
+            self.upi_ref = None;
+            self.save(Method::Upi);
+        } else if back || escaped {
+            self.upi_ref = None;
+        }
+    }
+
+    /// The UPI ID the QR pays to.
+    pub(crate) fn upi_setting(&mut self, ui: &mut Ui) {
+        let mut save = false;
+        ui.horizontal(|ui| {
+            ui.label("UPI ID for the payment QR");
+            let field = egui::TextEdit::singleline(&mut self.upi_id).hint_text("name@bank");
+            ui.add(field.desired_width(260.0));
+            save = ui.button("Save UPI ID").clicked();
+        });
+        if !save {
+            return;
+        }
+        let id = self.upi_id.trim().to_owned();
+        if !id.is_empty() && !valid(&id) {
+            self.error = Some("A UPI ID looks like name@bank, without spaces.".to_owned());
+            return;
+        }
+        let Some(store) = &self.store else { return };
+        match store.set("upi_id", &id) {
+            Ok(()) => {
+                self.upi_id = id;
+                self.error = None;
+            }
+            Err(e) => self.report(&e),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_link_carries_the_exact_amount() {
+        assert_eq!(
+            link("shop@bank", 25_000, "CW1"),
+            "upi://pay?pa=shop@bank&pn=Paytm&am=250.00&cu=INR&tr=CW1&tn=Payment"
+        );
+        assert!(valid("shop@bank") && !valid("a b@bank") && !valid("x@y&am=1"));
+    }
+}

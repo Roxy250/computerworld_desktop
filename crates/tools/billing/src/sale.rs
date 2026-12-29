@@ -41,6 +41,8 @@ pub struct Sale {
     active: usize,
     /// True once a digit was typed, so the next one is added to it.
     typing: bool,
+    /// A total typed at the counter, with the items' total it was typed against.
+    agreed: Option<(i64, i64)>,
 }
 
 impl Sale {
@@ -147,6 +149,37 @@ impl Sale {
         }
     }
 
+    /// What the customer pays. A typed total is dropped once the items change.
+    pub fn due(&self) -> i64 {
+        match self.agreed {
+            Some((items, due)) if items == self.total() => due,
+            _ => self.total(),
+        }
+    }
+
+    pub fn set_due(&mut self, due: i64) {
+        self.agreed = Some((self.total(), due.max(0)));
+    }
+
+    /// The lines to record: a changed total adds the difference as its own line,
+    /// so the day summary counts what was really paid.
+    pub fn recorded(&self) -> Vec<Line> {
+        let mut lines = self.lines.clone();
+        let difference = self.due() - self.total();
+        if difference != 0 {
+            let name = if difference < 0 { "Discount" } else { "Extra" };
+            lines.push(Line {
+                name: name.to_owned(),
+                rule: Rule::Flat(difference),
+                qty: 1,
+                custom: Some(difference),
+                cost: 0,
+                application: None,
+            });
+        }
+        lines
+    }
+
     pub fn total(&self) -> i64 {
         self.lines.iter().map(Line::total).sum()
     }
@@ -176,5 +209,16 @@ mod tests {
         assert_eq!(sale.lines[1].qty, 30);
         sale.remove(0);
         assert_eq!(sale.total(), 2000);
+    }
+
+    #[test]
+    fn a_changed_total_is_recorded_as_a_discount_until_items_change() {
+        let mut sale = Sale::default();
+        sale.add("Scan", &Rule::Flat(1000), 0);
+        sale.set_due(800);
+        let lines = sale.recorded();
+        assert_eq!((sale.due(), lines.len(), lines[1].total()), (800, 2, -200));
+        sale.add("Scan", &Rule::Flat(1000), 0);
+        assert_eq!((sale.due(), sale.recorded().len()), (2000, 1));
     }
 }

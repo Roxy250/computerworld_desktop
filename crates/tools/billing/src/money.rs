@@ -26,9 +26,11 @@ pub fn parse(text: &str) -> Option<i64> {
 
 /// Paise as text without the sign: "5" or "5.50".
 pub fn plain(paise: i64) -> String {
+    let sign = if paise < 0 { "-" } else { "" };
+    let paise = paise.unsigned_abs();
     match paise % 100 {
-        0 => (paise / 100).to_string(),
-        rest => format!("{}.{rest:02}", paise / 100),
+        0 => format!("{sign}{}", paise / 100),
+        rest => format!("{sign}{}.{rest:02}", paise / 100),
     }
 }
 

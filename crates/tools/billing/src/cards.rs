@@ -3,19 +3,22 @@
 
 use cw_ui::tokens::{self, Palette};
 use cw_ui::widgets;
+use egui::emath::TSTransform;
 use egui::{
     Align, Align2, Area, Id, LayerId, Layout, Order, Rect, RichText, Sense, Stroke, StrokeKind, Ui,
     UiBuilder, pos2, vec2,
 };
 
-use crate::groups::{Group, Kind, Paper, SIZES};
+use crate::groups::{Group, Kind, Paper, SIZES, paper, rate_text};
 use crate::money::rupees;
 use crate::rule::Rule;
 use crate::store::Service;
 
 /// How long the pointer rests on a card before it opens.
 const OPEN_AFTER: f64 = 0.35;
-const BIG_HEIGHT: f32 = 200.0;
+const BIG_HEIGHT: f32 = 222.0;
+/// How long a card takes to open or close.
+const ANIMATE: f32 = 0.15;
 const SMALL_HEIGHT: f32 = 66.0;
 
 #[derive(Default)]
@@ -29,6 +32,10 @@ pub struct Cards {
     hover: Option<(String, f64)>,
     /// Not reopened until the pointer has left it.
     done: Option<String>,
+    /// The card being drawn over the page, which outlives `open` while closing.
+    drawn: Option<String>,
+    /// 0 is shut, 1 is fully open.
+    grown: f32,
 }
 
 /// The choice on a Xerox or Print card; starts at A4, one side, black and white.
@@ -59,6 +66,7 @@ impl Cards {
         let area = ui.max_rect().expand(tokens::SPACE);
         let mut picked = None;
         let mut opened = None;
+        self.animate(ui);
         let big = |g: &Group| matches!(g.kind, Kind::Xerox | Kind::Print | Kind::Internet);
         let columns = 3.0;
         let width = ((ui.available_width() - tokens::SPACE * (columns - 1.0)) / columns).floor();
@@ -71,7 +79,7 @@ impl Cards {
                             let (rect, _) =
                                 ui.allocate_exact_size(vec2(width, height), Sense::hover());
                             self.card(ui, group, rect, &mut picked);
-                            if self.open.as_ref().is_some_and(|o| o.0 == group.title) {
+                            if self.drawn.as_ref() == Some(&group.title) {
                                 opened = Some((group, rect));
                             }
                         }
@@ -85,6 +93,26 @@ impl Cards {
             self.close();
         }
         picked
+    }
+
+    fn animate(&mut self, ui: &Ui) {
+        let step = ui.input(|i| i.stable_dt).min(0.05) / ANIMATE;
+        let before = self.grown;
+        if let Some((title, _)) = &self.open {
+            if self.drawn.as_ref() != Some(title) {
+                self.drawn = Some(title.clone());
+                self.grown = 0.0;
+            }
+            self.grown = (self.grown + step).min(1.0);
+        } else {
+            self.grown = (self.grown - step).max(0.0);
+            if self.grown == 0.0 {
+                self.drawn = None;
+            }
+        }
+        if self.grown != before || (self.open.is_some() && self.grown < 1.0) {
+            ui.ctx().request_repaint();
+        }
     }
 
     fn card(&mut self, ui: &mut Ui, group: &Group, rect: Rect, picked: &mut Option<Picked>) {
@@ -205,9 +233,11 @@ impl Cards {
             size: choice.size,
             duplex: choice.duplex,
         });
-        if add_row(ui, service.map(|s| s.rule.total(1)))
-            && let Some(service) = service
-        {
+        let added = add_row(ui, service.map(|s| s.rule.total(1)));
+        if let Some(service) = service {
+            ui.weak(rate_text(service.rule.total(1), choice.duplex));
+        }
+        if added && let Some(service) = service {
             *picked = Some((service.clone(), None));
             *choice = Choice::default();
         }
@@ -266,7 +296,11 @@ impl Cards {
         let ctx = ui.ctx().clone();
         let pinned = self.open.as_ref().is_some_and(|o| o.1);
         let dim = LayerId::new(Order::Foreground, Id::unique("card_dim"));
-        ctx.layer_painter(dim).rect_filled(area, 0.0, palette.dim);
+        // Eases out: quick at first, settling at the end.
+        let t = 1.0 - (1.0 - self.grown) * (1.0 - self.grown);
+        let closing = self.open.is_none();
+        ctx.layer_painter(dim)
+            .rect_filled(area, 0.0, palette.dim.gamma_multiply(t));
         if pinned {
             // Stops a click beside the open card from reaching the cards below.
             Area::new(Id::unique("card_catch"))
@@ -281,12 +315,14 @@ impl Cards {
         let tallest = ctx.content_rect().height() - tokens::BIG_BUTTON_HEIGHT * 3.0;
         // Kept over the cards, so the bill beside them stays readable.
         let left = card.left().min(area.right() - width - pad * 2.0);
-        let shown = Area::new(Id::unique("card_popup"))
+        let shown = Area::new(Id::unique(("card_popup", &group.title)))
             .order(Order::Tooltip)
             .fixed_pos(pos2(left, card.top()))
             .pivot(Align2::LEFT_TOP)
             .constrain(true)
+            .interactable(!closing)
             .show(&ctx, |ui| {
+                ui.set_opacity(t);
                 widgets::card()(ui).show(ui, |ui| {
                     ui.set_width(width);
                     title(ui, &group.title);
@@ -303,6 +339,16 @@ impl Cards {
                         });
                 });
             });
+        // Grows out of the card's corner.
+        let size = 0.85 + 0.15 * t;
+        let corner = pos2(left, card.top()).to_vec2();
+        ctx.set_transform_layer(
+            shown.response.layer_id,
+            TSTransform::new(corner * (1.0 - size), size),
+        );
+        if closing {
+            return;
+        }
         let popup = shown.response.rect;
         let (pointer, clicked) =
             ui.input(|i| (i.pointer.latest_pos(), i.pointer.primary_clicked()));
@@ -338,7 +384,8 @@ impl Cards {
         };
         let Some(service) = service else { return };
         muted(ui, &service.name, palette);
-        for (left, right) in price_lines(&service.rule) {
+        let duplex = paper(&service.name).map(|p| p.duplex);
+        for (left, right) in price_lines(&service.rule, duplex) {
             ui.horizontal(|ui| {
                 ui.label(left);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(right));
@@ -348,7 +395,7 @@ impl Cards {
 }
 
 /// The price list of one service, as two columns.
-fn price_lines(rule: &Rule) -> Vec<(String, String)> {
+fn price_lines(rule: &Rule, duplex: Option<bool>) -> Vec<(String, String)> {
     let line = |a: String, b: i64| (a, rupees(b));
     match rule {
         Rule::Flat(p) => vec![line("Price".to_owned(), *p)],
@@ -368,7 +415,8 @@ fn price_lines(rule: &Rule) -> Vec<(String, String)> {
                     Some(next) => format!("{from} to {}", next.0 - 1),
                     None => format!("{from} or more"),
                 };
-                (range, format!("{} each", rupees(p)))
+                let each = || format!("{} each", rupees(p));
+                (range, duplex.map_or_else(each, |d| rate_text(p, d)))
             })
             .collect(),
     }

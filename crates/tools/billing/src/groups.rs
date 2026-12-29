@@ -1,6 +1,7 @@
 //! Puts similar services together on one card, worked out from their names, so the
 //! price list needs no extra field: "Name: choice" shares a card called "Name".
 
+use crate::money::rupees;
 use crate::store::Service;
 
 pub const SIZES: [&str; 3] = ["A4", "FS", "A3"];
@@ -59,6 +60,19 @@ pub fn paper(name: &str) -> Option<Paper> {
         size: SIZES.iter().position(|s| has(s)).unwrap_or(0),
         duplex: name.contains("2 side"),
     })
+}
+
+/// The rate for one sheet, and for one page when both sides are used.
+pub fn rate_text(sheet: i64, duplex: bool) -> String {
+    if duplex {
+        format!(
+            "{} a sheet ({} a page)",
+            rupees(sheet),
+            rupees((sheet + 1) / 2)
+        )
+    } else {
+        format!("{} a page", rupees(sheet))
+    }
 }
 
 fn title_of(name: &str, prefixes: &[&str]) -> (String, Kind) {
@@ -122,6 +136,12 @@ pub fn group(services: &[&Service]) -> Vec<Group> {
 mod tests {
     use super::*;
     use crate::rule::Rule;
+
+    #[test]
+    fn rates_show_the_page_price_for_two_sides() {
+        assert_eq!(rate_text(400, true), "₹4 a sheet (₹2 a page)");
+        assert_eq!(rate_text(250, false), "₹2.50 a page");
+    }
 
     #[test]
     fn similar_services_share_a_card() {

@@ -19,7 +19,25 @@ impl Billing {
         if ui.input(|i| i.key_pressed(Key::Escape)) && self.cards.close() {
             ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
         }
-        self.keys(ui);
+        let paying = self.upi_ref.is_some();
+        if paying {
+            // Keys must not record or change the bill behind the QR.
+            ui.input_mut(|i| {
+                i.events.retain(|e| {
+                    !matches!(
+                        e,
+                        Event::Text(_)
+                            | Event::Key {
+                                key: Key::Enter,
+                                ..
+                            }
+                    )
+                });
+            });
+        } else {
+            self.keys(ui);
+        }
+        self.typing_at_start = ui.memory(|m| m.focused()).is_some();
         let mut pay = None;
         egui::Panel::right("bill")
             .exact_size(cw_ui::tokens::BILL_PANEL_WIDTH)
@@ -27,9 +45,12 @@ impl Billing {
             .show_separator_line(false)
             .show(ui, |ui| self.bill(ui, &mut pay));
         egui::CentralPanel::default().show(ui, |ui| self.picker(ui, &mut pay));
-        if let Some(method) = pay {
-            self.save(method);
+        match pay {
+            Some(Method::Upi) if self.sale.due() > 0 => self.start_upi(),
+            Some(method) => self.save(method),
+            None => {}
         }
+        self.show_upi(ui.ctx());
         self.show_printing(ui.ctx());
     }
 
@@ -116,7 +137,7 @@ impl Billing {
             });
             self.picking |= moved;
         }
-        if idle {
+        if idle && !self.typing_at_start {
             ui.input_mut(|input| {
                 // A held key must not record a second sale.
                 enter = input.events.iter().any(|e| {

@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Billing: rate per page on Xerox and Print; the total can be changed (recorded as Discount or Extra);
+  UPI shows a QR for the exact amount, recorded on "Payment received" (UPI ID in Settings); cards open smoothly.
 - New look: light theme by default with one accent colour, grouped side menu with icons, Windows' Segoe UI.
 - Billing page: service cards. Similar services share a card (Xerox, Print, Internet, Aadhaar and so on);
   resting the pointer on a card shows its choices and prices, a click keeps it open.

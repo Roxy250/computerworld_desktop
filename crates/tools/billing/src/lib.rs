@@ -16,6 +16,7 @@ mod sale;
 mod schema;
 mod store;
 mod summary;
+mod upi;
 
 use std::path::{Path, PathBuf};
 
@@ -55,6 +56,12 @@ pub struct Billing {
     /// The "Other item" boxes are tucked away until asked for.
     other_open: bool,
     cards: cards::Cards,
+    /// The shop's UPI ID, set by the owner. Kept in the records, not in the code.
+    upi_id: String,
+    /// The reference of the payment whose QR is on screen.
+    upi_ref: Option<String>,
+    /// A box was in use when this frame began, so Enter belongs to it.
+    typing_at_start: bool,
     prices: prices::Editor,
     lock: lock::Lock,
     /// Day shown in the summary; `None` is today.
@@ -98,6 +105,9 @@ impl Billing {
             other_amount: String::new(),
             other_open: false,
             cards: cards::Cards::default(),
+            upi_id: String::new(),
+            upi_ref: None,
+            typing_at_start: false,
             prices: prices::Editor::default(),
             lock: lock::Lock::default(),
             date: None,
@@ -152,6 +162,7 @@ impl Billing {
             address: text("shop_address"),
             phone: text("shop_phone"),
         };
+        self.upi_id = text("upi_id");
         self.per_page = if text("receipt_per_page") == "4" {
             4
         } else {
@@ -232,6 +243,7 @@ impl Billing {
         }
         self.pin_setting(ui);
         self.receipt_setting(ui);
+        self.upi_setting(ui);
         let mut chosen = None;
         ui.horizontal(|ui| {
             ui.label("Folder for daily copies (for example in Google Drive)");

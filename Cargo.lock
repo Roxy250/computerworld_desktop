@@ -432,6 +432,7 @@ dependencies = [
  "cw-printui",
  "cw-ui",
  "egui",
+ "qrcode",
  "rusqlite",
 ]
 

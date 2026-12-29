@@ -8,6 +8,7 @@ use cw_ui::{tokens, widgets};
 use egui::{Align, DragValue, Key, Layout, TextEdit, Ui};
 
 use crate::Billing;
+use crate::groups;
 use crate::money::{self, rupees};
 use crate::receipt;
 use crate::rule::Rule;
@@ -48,9 +49,7 @@ impl Billing {
     fn bill_foot(&mut self, ui: &mut Ui, pay: &mut Option<Method>) {
         ui.add_space(tokens::SPACE);
         self.show_error(ui);
-        let total = format!("Total {}", rupees(self.sale.total()));
-        let total = egui::RichText::new(total).size(tokens::TEXT_TOTAL);
-        ui.label(total.strong());
+        self.total_line(ui);
         self.change_line(ui, pay);
         let ready = !self.sale.lines.is_empty() && self.store.is_some();
         ui.add_enabled_ui(ready, |ui| {
@@ -74,6 +73,37 @@ impl Billing {
         self.last_sale(ui);
     }
 
+    /// The total, which can be clicked and typed over.
+    fn total_line(&mut self, ui: &mut Ui) {
+        let mut value = self.sale.due() as f64 / 100.0;
+        ui.horizontal(|ui| {
+            let big = egui::FontId::proportional(tokens::TEXT_TOTAL);
+            ui.label(egui::RichText::new("Total").font(big.clone()));
+            ui.scope(|ui| {
+                ui.style_mut().override_font_id = Some(big);
+                let field = DragValue::new(&mut value)
+                    .speed(0.0)
+                    .range(0.0..=money::MAX_PAISE as f64 / 100.0)
+                    .custom_formatter(|v, _| money::plain((v * 100.0).round() as i64))
+                    .prefix("₹");
+                let hint = "Click to change what the customer pays";
+                if ui.add(field).on_hover_text(hint).changed() {
+                    self.sale.set_due((value * 100.0).round() as i64);
+                }
+            });
+        });
+        let difference = self.sale.due() - self.sale.total();
+        if difference != 0 {
+            let (word, by) = if difference < 0 {
+                ("discount", -difference)
+            } else {
+                ("extra", difference)
+            };
+            let items = rupees(self.sale.total());
+            ui.weak(format!("Items {items}, {word} {}", rupees(by)));
+        }
+    }
+
     /// Type what the customer gave to see what to return.
     fn change_line(&mut self, ui: &mut Ui, pay: &mut Option<Method>) {
         ui.horizontal(|ui| {
@@ -83,7 +113,7 @@ impl Billing {
                     .hint_text("₹")
                     .desired_width(80.0),
             );
-            let total = self.sale.total();
+            let total = self.sale.due();
             if let Some(given) = money::parse(&self.cash_given) {
                 if given >= total {
                     ui.strong(format!("Return {}", rupees(given - total)));
@@ -104,6 +134,12 @@ impl Billing {
         let (mut change, mut set, mut amount, mut remove) = (None, None, None, None);
         for (index, line) in self.sale.lines.iter().enumerate() {
             ui.add(egui::Label::new(&line.name).truncate());
+            if let Some(paper) = groups::paper(&line.name) {
+                let pieces = i64::from(line.qty.max(1));
+                let each = (line.total() + pieces / 2) / pieces;
+                let rate = groups::rate_text(each, paper.duplex);
+                ui.weak(format!("{} × {rate}", line.qty));
+            }
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui.button("×").on_hover_text("Remove").clicked() {
@@ -192,7 +228,7 @@ impl Billing {
                 ui.label("Held (lost on closing):");
                 for (index, held) in self.held.iter().enumerate() {
                     let first = held.lines.first().map_or("", |l| l.name.as_str());
-                    let text = format!("{} {}", index + 1, rupees(held.total()));
+                    let text = format!("{} {}", index + 1, rupees(held.due()));
                     if ui.button(text).on_hover_text(first).clicked() {
                         resume = Some(index);
                     }
@@ -329,7 +365,7 @@ impl Billing {
     /// The bill is cleared only once it is safely saved.
     pub(crate) fn save(&mut self, method: Method) {
         let Some(store) = &mut self.store else { return };
-        match store.record(&self.sale.lines, method) {
+        match store.record(&self.sale.recorded(), method) {
             Ok(_) => {
                 self.sale = Sale::default();
                 self.cash_given.clear();

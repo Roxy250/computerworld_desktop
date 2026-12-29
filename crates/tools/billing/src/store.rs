@@ -185,6 +185,7 @@ impl Store {
             .prepare(
                 "SELECT l.name FROM sales s JOIN sale_lines l ON l.sale_id = s.id
                  WHERE s.cancelled_at IS NULL AND s.at >= date('now', 'localtime', '-90 days')
+                   AND l.name NOT IN ('Discount', 'Extra')
                  GROUP BY l.name ORDER BY COUNT(*) DESC LIMIT 18",
             )
             .map_err(fail)?;
