@@ -3,8 +3,10 @@
 mod applications;
 mod bill;
 mod cards;
+mod csv;
 mod customers;
 mod groups;
+mod import;
 mod lock;
 mod money;
 mod panel;
@@ -61,6 +63,8 @@ pub struct Billing {
     upi_id: String,
     /// The reference of the payment whose QR is on screen.
     upi_ref: Option<String>,
+    /// A CSV file read and waiting for the owner to import it.
+    import: Option<csv::Plan>,
     /// Which of the offered UPI amounts the QR shows.
     upi_pick: usize,
     /// Change from the last sale, shown until the next item.
@@ -112,6 +116,7 @@ impl Billing {
             cards: cards::Cards::default(),
             upi_id: String::new(),
             upi_ref: None,
+            import: None,
             upi_pick: 0,
             returned: None,
             typing_at_start: false,

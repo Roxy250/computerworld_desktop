@@ -59,6 +59,10 @@ impl Billing {
             return;
         }
         self.show_error(ui);
+        if let Some(plan) = self.import.take() {
+            self.import_check(ui, plan);
+            return;
+        }
         ui.horizontal(|ui| {
             ui.add(
                 TextEdit::singleline(&mut self.prices.search)
@@ -75,6 +79,7 @@ impl Billing {
                     shown: true,
                 }));
             }
+            self.csv_buttons(ui);
         });
         self.service_form(ui);
         ui.separator();

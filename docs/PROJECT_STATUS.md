@@ -105,7 +105,9 @@ file names (done, waiting for the owner's check). UI redesign: proposal sent, wa
 **Branch `billing/split-pay-csv-preview` (29-30 Dec), one change at a time:**
 1. Cash + UPI split: built, waiting for the owner's approval. `split.rs` picks the UPI choices; database
    step 5 adds `sales.upi` (empty on earlier sales). Check on the PC: a small real payment and a receipt.
-2. Price list CSV export and import (owner only; match by category + name; skip wrong rows): not started.
+2. Price list CSV export and import (`csv.rs`, `import.rs`): built, waiting for the owner's approval.
+   Owner only; match by category + name, so a renamed service is added as new. Check on the PC: the file
+   dialogs, and saving from Excel as "CSV UTF-8".
 3. Full-window framed previews on all tool screens, with page arrows (click, or arrow keys while the
    mouse is over the preview): not started.
 

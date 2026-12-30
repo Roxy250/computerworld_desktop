@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Price list: Export CSV and Import CSV for Excel (owner only). Import first shows what will be added or
+  changed and which rows are wrong; services missing from the file are never deleted.
 - Billing: part cash, part UPI. UPI asks only for the shortfall, or the odd amount so round notes go back;
   Cash shows the change and never records short cash. Both parts show in day summary and receipt (database step 5).
 - Billing: rate per page on Xerox and Print; the total can be changed (recorded as Discount or Extra);
