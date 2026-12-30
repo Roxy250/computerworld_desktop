@@ -66,7 +66,12 @@ impl Billing {
             for sale in &day.sales {
                 ui.label(&sale.time);
                 ui.add(egui::Label::new(&sale.items).truncate());
-                ui.label(&sale.method);
+                if sale.upi > 0 && sale.upi < sale.total {
+                    let cash = rupees(sale.total - sale.upi);
+                    ui.label(format!("Cash {cash} + UPI {}", rupees(sale.upi)));
+                } else {
+                    ui.label(&sale.method);
+                }
                 ui.label(rupees(sale.total));
                 if sale.cancelled {
                     ui.label("Cancelled");

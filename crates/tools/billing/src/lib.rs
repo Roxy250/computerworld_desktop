@@ -14,6 +14,7 @@ mod records;
 mod rule;
 mod sale;
 mod schema;
+mod split;
 mod store;
 mod summary;
 mod upi;
@@ -60,6 +61,10 @@ pub struct Billing {
     upi_id: String,
     /// The reference of the payment whose QR is on screen.
     upi_ref: Option<String>,
+    /// Which of the offered UPI amounts the QR shows.
+    upi_pick: usize,
+    /// Change from the last sale, shown until the next item.
+    returned: Option<i64>,
     /// A box was in use when this frame began, so Enter belongs to it.
     typing_at_start: bool,
     prices: prices::Editor,
@@ -107,6 +112,8 @@ impl Billing {
             cards: cards::Cards::default(),
             upi_id: String::new(),
             upi_ref: None,
+            upi_pick: 0,
+            returned: None,
             typing_at_start: false,
             prices: prices::Editor::default(),
             lock: lock::Lock::default(),

@@ -5,6 +5,7 @@ use egui::{Align, Event, Id, Key, Layout, Modifiers, TextEdit, Ui};
 
 use crate::Billing;
 use crate::groups::{self, Kind};
+use crate::money;
 use crate::store::Method;
 
 const MOST_USED_CARDS: usize = 15;
@@ -45,7 +46,10 @@ impl Billing {
             .show_separator_line(false)
             .show(ui, |ui| self.bill(ui, &mut pay));
         egui::CentralPanel::default().show(ui, |ui| self.picker(ui, &mut pay));
+        let short = money::parse(&self.cash_given).is_some_and(|g| g < self.sale.due());
         match pay {
+            // Short cash is never recorded as paid: the balance is asked by UPI.
+            Some(Method::Cash) if short => self.start_upi(),
             Some(Method::Upi) if self.sale.due() > 0 => self.start_upi(),
             Some(method) => self.save(method),
             None => {}

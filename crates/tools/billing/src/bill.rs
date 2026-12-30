@@ -51,6 +51,12 @@ impl Billing {
         self.show_error(ui);
         self.total_line(ui);
         self.change_line(ui, pay);
+        if !self.sale.lines.is_empty() {
+            self.returned = None;
+        } else if let Some(back) = self.returned {
+            let text = egui::RichText::new(format!("Return {}", rupees(back)));
+            ui.label(text.size(tokens::TEXT_TOTAL).strong());
+        }
         let ready = !self.sale.lines.is_empty() && self.store.is_some();
         ui.add_enabled_ui(ready, |ui| {
             ui.horizontal(|ui| {
@@ -367,6 +373,14 @@ impl Billing {
         let Some(store) = &mut self.store else { return };
         match store.record(&self.sale.recorded(), method) {
             Ok(_) => {
+                let total = self.sale.due();
+                let upi = match method {
+                    Method::Cash => 0,
+                    Method::Upi => total,
+                    Method::Split(upi) => upi,
+                };
+                let given = money::parse(&self.cash_given).filter(|_| upi < total);
+                self.returned = given.map(|g| g - (total - upi)).filter(|back| *back > 0);
                 self.sale = Sale::default();
                 self.cash_given.clear();
                 self.error = None;

@@ -6,7 +6,8 @@ use egui::{Color32, Id, Modal, RichText, Sense, Ui, pos2, vec2};
 use qrcode::{Color, QrCode};
 
 use crate::Billing;
-use crate::money::rupees;
+use crate::money::{self, rupees};
+use crate::split;
 use crate::store::Method;
 
 const QR_SIZE: f32 = 300.0;
@@ -43,6 +44,7 @@ fn paint_qr(ui: &mut Ui, code: &QrCode) {
 impl Billing {
     pub(crate) fn start_upi(&mut self) {
         self.cards.close();
+        self.upi_pick = 0;
         // Unique for each payment request.
         self.upi_ref = Some(format!("CW{}", Local::now().format("%Y%m%d%H%M%S")));
     }
@@ -51,7 +53,10 @@ impl Billing {
         let Some(reference) = &self.upi_ref else {
             return;
         };
-        let due = self.sale.due();
+        let total = self.sale.due();
+        let choices = split::choices(total, money::parse(&self.cash_given));
+        let mut pick = self.upi_pick.min(choices.len() - 1);
+        let due = choices[pick].upi;
         let code = valid(&self.upi_id)
             .then(|| QrCode::new(link(&self.upi_id, due, reference)).ok())
             .flatten();
@@ -61,6 +66,31 @@ impl Billing {
             ui.vertical_centered(|ui| {
                 let amount = RichText::new(rupees(due)).size(tokens::TEXT_TOTAL);
                 ui.label(amount.strong());
+                if due < total {
+                    let cash = rupees(total - due);
+                    let mut text = format!("by UPI, {cash} in cash");
+                    if choices[pick].back > 0 {
+                        text += &format!(", return {}", rupees(choices[pick].back));
+                    }
+                    ui.label(text);
+                }
+                if choices.len() > 1 {
+                    for (index, choice) in choices.iter().enumerate() {
+                        let text = if choice.upi == total {
+                            format!("Full {} by UPI", rupees(total))
+                        } else if choice.back > 0 {
+                            format!("UPI {}, return {}", rupees(choice.upi), rupees(choice.back))
+                        } else {
+                            format!("Balance {} by UPI", rupees(choice.upi))
+                        };
+                        let button = egui::Button::new(text)
+                            .selected(index == pick)
+                            .min_size(vec2(QR_SIZE, tokens::ROW_HEIGHT));
+                        if ui.add(button).clicked() {
+                            pick = index;
+                        }
+                    }
+                }
                 match &code {
                     Some(code) => paint_qr(ui, code),
                     None => {
@@ -75,9 +105,17 @@ impl Billing {
         });
         // A click beside the window does not close it; Esc does.
         let escaped = shown.is_top_modal && ctx.input(|i| i.key_pressed(egui::Key::Escape));
-        if received {
+        // A changed choice redraws the QR before it can be confirmed.
+        if pick != self.upi_pick {
+            self.upi_pick = pick;
+            ctx.request_repaint();
+        } else if received {
             self.upi_ref = None;
-            self.save(Method::Upi);
+            self.save(if due < total {
+                Method::Split(due)
+            } else {
+                Method::Upi
+            });
         } else if back || escaped {
             self.upi_ref = None;
         }

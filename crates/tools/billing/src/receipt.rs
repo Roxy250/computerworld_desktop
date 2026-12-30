@@ -32,6 +32,8 @@ pub struct Receipt {
     pub items: Vec<(String, u32, i64)>,
     pub total: i64,
     pub method: String,
+    /// The part of the total paid by UPI.
+    pub upi: i64,
 }
 
 /// Cells of a page as (column, row), bottom row first: finished rows can be cut off
@@ -83,6 +85,10 @@ fn slots(shop: &Shop, receipt: &Receipt, per_page: usize) -> Vec<Vec<String>> {
         &rupees(receipt.total),
         width,
     ));
+    if receipt.upi > 0 && receipt.upi < receipt.total {
+        body.push(row("Cash", &rupees(receipt.total - receipt.upi), width));
+        body.push(row("UPI", &rupees(receipt.upi), width));
+    }
     body.push(centred("Thank you", width));
 
     let room = fit.saturating_sub(head.len()).max(1);
@@ -150,6 +156,10 @@ pub fn message(shop: &Shop, receipt: &Receipt) -> String {
         rupees(receipt.total),
         receipt.method
     ));
+    if receipt.upi > 0 && receipt.upi < receipt.total {
+        let cash = rupees(receipt.total - receipt.upi);
+        lines.push(format!("Cash {cash}, UPI {}", rupees(receipt.upi)));
+    }
     lines.push("Thank you".to_owned());
     lines.join("\n")
 }
@@ -199,6 +209,7 @@ mod tests {
             items: vec![("A very long service name ".repeat(4), 2, 1000); items],
             total: 1000,
             method: "Cash".to_owned(),
+            upi: 0,
         }
     }
 

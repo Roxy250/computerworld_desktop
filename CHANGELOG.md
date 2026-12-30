@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Billing: part cash, part UPI. UPI asks only for the shortfall, or the odd amount so round notes go back;
+  Cash shows the change and never records short cash. Both parts show in day summary and receipt (database step 5).
 - Billing: rate per page on Xerox and Print; the total can be changed (recorded as Discount or Extra);
   UPI shows a QR for the exact amount, recorded on "Payment received" (UPI ID in Settings); cards open smoothly.
 - New look: light theme by default with one accent colour, grouped side menu with icons, Windows' Segoe UI.

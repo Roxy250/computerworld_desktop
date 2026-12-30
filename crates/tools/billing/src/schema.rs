@@ -1,6 +1,6 @@
 //! Database layout, one step per version. A released step is never edited.
 
-pub const VERSION: i64 = 4;
+pub const VERSION: i64 = 5;
 
 /// Version 2: customers, applications, and a copy of every record kept before it is changed.
 pub const SCHEMA_2: &str = "
@@ -89,6 +89,16 @@ pub const SCHEMA_4: &str = "
 BEGIN;
 ALTER TABLE services ADD COLUMN removed INTEGER NOT NULL DEFAULT 0;
 PRAGMA user_version = 4;
+COMMIT;
+";
+
+/// Version 5: the UPI part of a sale paid partly in cash. Earlier sales keep it empty.
+pub const SCHEMA_5: &str = "
+BEGIN;
+ALTER TABLE sales ADD COLUMN upi INTEGER;
+CREATE TRIGGER sales_fixed_upi BEFORE UPDATE OF upi ON sales
+    BEGIN SELECT RAISE(ABORT, 'sales cannot be edited'); END;
+PRAGMA user_version = 5;
 COMMIT;
 ";
 

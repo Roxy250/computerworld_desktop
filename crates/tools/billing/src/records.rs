@@ -61,6 +61,8 @@ pub struct DaySale {
     pub items: String,
     pub method: String,
     pub total: i64,
+    /// The part of the total paid by UPI.
+    pub upi: i64,
     pub cancelled: bool,
 }
 
@@ -200,7 +202,8 @@ impl Store {
         let mut receipt = self
             .db
             .query_row(
-                "SELECT substr(at, 1, 16), method, total FROM sales WHERE id = ?1",
+                "SELECT substr(at, 1, 16), method, total,
+                        COALESCE(upi, CASE method WHEN 'Cash' THEN 0 ELSE total END) FROM sales WHERE id = ?1",
                 [id],
                 |r| {
                     Ok(Receipt {
@@ -208,6 +211,7 @@ impl Store {
                         at: r.get(0)?,
                         method: r.get(1)?,
                         total: r.get(2)?,
+                        upi: r.get(3)?,
                         items: Vec::new(),
                     })
                 },
@@ -234,7 +238,8 @@ impl Store {
             .db
             .prepare(
                 "SELECT s.id, substr(s.at, 12, 5), s.method, s.total, s.cancelled_at IS NOT NULL,
-                        group_concat(l.name || ' × ' || l.qty, ', ')
+                        group_concat(l.name || ' × ' || l.qty, ', '),
+                        COALESCE(s.upi, CASE s.method WHEN 'Cash' THEN 0 ELSE s.total END)
                  FROM sales s JOIN sale_lines l ON l.sale_id = s.id
                  WHERE s.at LIKE ?1 GROUP BY s.id ORDER BY s.id DESC",
             )
@@ -248,16 +253,15 @@ impl Store {
                     total: r.get(3)?,
                     cancelled: r.get(4)?,
                     items: r.get(5)?,
+                    upi: r.get(6)?,
                 })
             })
             .map_err(fail)?;
         for sale in rows {
             let sale = sale.map_err(fail)?;
             if !sale.cancelled {
-                match sale.method.as_str() {
-                    "Cash" => day.cash += sale.total,
-                    _ => day.upi += sale.total,
-                }
+                day.cash += sale.total - sale.upi;
+                day.upi += sale.upi;
             }
             day.sales.push(sale);
         }
@@ -349,5 +353,24 @@ mod tests {
         store.cancel(id).unwrap();
         assert!(!store.applications().unwrap()[0].paid);
         assert!(store.db.execute("DELETE FROM customers", []).is_err());
+    }
+
+    #[test]
+    fn a_part_payment_counts_in_both_and_old_sales_keep_their_way() {
+        let store = &mut Store::open(Path::new(":memory:")).unwrap();
+        let mut sale = crate::sale::Sale::default();
+        sale.add("Scan", &crate::rule::Rule::Flat(10300), 0);
+        store.record(&sale.lines, Method::Split(300)).unwrap();
+        assert!(store.record(&sale.lines, Method::Split(10300)).is_err());
+        store
+            .db
+            .execute_batch(
+                "INSERT INTO sales (at, method, total) SELECT at, 'UPI', 500 FROM sales;
+                 INSERT INTO sale_lines (sale_id, name, price, qty) VALUES (2, 'Old', 500, 1);",
+            )
+            .unwrap();
+        let day = store.day(chrono::Local::now().date_naive()).unwrap();
+        assert_eq!((day.cash, day.upi), (10000, 800));
+        assert_eq!(store.receipt(1).unwrap().upi, 300);
     }
 }

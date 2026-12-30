@@ -9,12 +9,14 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::rule::Rule;
 use crate::sale::Line;
-use crate::schema::{CATALOG, SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, VERSION};
+use crate::schema::{CATALOG, SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, VERSION};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
     Cash,
     Upi,
+    /// Part by UPI (the paise given), the rest in cash.
+    Split(i64),
 }
 
 impl Method {
@@ -22,6 +24,7 @@ impl Method {
         match self {
             Self::Cash => "Cash",
             Self::Upi => "UPI",
+            Self::Split(_) => "Cash + UPI",
         }
     }
 }
@@ -126,6 +129,9 @@ impl Store {
         }
         if version < 4 {
             db.execute_batch(SCHEMA_4).map_err(fail)?;
+        }
+        if version < 5 {
+            db.execute_batch(SCHEMA_5).map_err(fail)?;
         }
         Ok(Self { db })
     }
@@ -236,10 +242,20 @@ impl Store {
             return Err(AppError::InvalidInput("The sale is empty.".to_owned()));
         }
         let total: i64 = lines.iter().map(Line::total).sum();
+        let upi = match method {
+            Method::Cash => 0,
+            Method::Upi => total,
+            Method::Split(upi) if upi > 0 && upi < total => upi,
+            Method::Split(_) => {
+                return Err(AppError::InvalidInput(
+                    "The UPI part must be less than the total.".to_owned(),
+                ));
+            }
+        };
         let tx = self.db.transaction().map_err(fail)?;
         tx.execute(
-            "INSERT INTO sales (at, method, total) VALUES (?1, ?2, ?3)",
-            params![now(), method.label(), total],
+            "INSERT INTO sales (at, method, total, upi) VALUES (?1, ?2, ?3, ?4)",
+            params![now(), method.label(), total, upi],
         )
         .map_err(fail)?;
         let id = tx.last_insert_rowid();
@@ -401,7 +417,7 @@ mod tests {
         drop(old);
         let store = Store::open(&path).unwrap();
         assert_eq!(store.last_sale().unwrap().unwrap().total, 5);
-        assert!(dir.join("billing before update 4.db").exists());
+        assert!(dir.join("billing before update 5.db").exists());
         let services = store.services().unwrap();
         let rows = CATALOG.lines().count();
         assert_eq!(

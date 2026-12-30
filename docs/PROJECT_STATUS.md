@@ -102,7 +102,14 @@ people; form photo, signature and thumb each keep their picture until saved.
 **Owner's requests, 26 Dec evening:** per-file remove on ID cards, passport rotation slider, long
 file names (done, waiting for the owner's check). UI redesign: proposal sent, waiting for the OK.
 
-**UI redesign (branch `ui/billing-redesign`):** side menu, shared styling and the Billing page are built
+**Branch `billing/split-pay-csv-preview` (29-30 Dec), one change at a time:**
+1. Cash + UPI split: built, waiting for the owner's approval. `split.rs` picks the UPI choices; database
+   step 5 adds `sales.upi` (empty on earlier sales). Check on the PC: a small real payment and a receipt.
+2. Price list CSV export and import (owner only; match by category + name; skip wrong rows): not started.
+3. Full-window framed previews on all tool screens, with page arrows (click, or arrow keys while the
+   mouse is over the preview): not started.
+
+**UI redesign (merged into main 29 Dec):** side menu, shared styling and the Billing page are built
 and waiting for the owner's approval of the screenshot; other screens follow one at a time. Cards are
 grouped from service names (`groups.rs`): "Name: choice" shares a card. Still needed from the owner:
 prices for B/W FS and A3 printing and for two-sided FS and A3 colour (greyed out until priced).
