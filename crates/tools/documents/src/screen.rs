@@ -417,13 +417,13 @@ impl TreeScreen {
             let [left, right] = columns else { return };
             self.actions(left);
             self.choices(left);
-            self.people(left);
             if let Some(error) = &self.error {
-                status_label(right, Status::Error, error);
+                status_label(left, Status::Error, error);
             }
             if self.fonts.as_ref().is_some_and(|f| !f.has_kannada()) {
-                status_label(right, Status::Error, "No Kannada font was found on this PC");
+                status_label(left, Status::Error, "No Kannada font was found on this PC");
             }
+            self.people(left);
             preview::pages(right, &self.textures);
         });
         // The next frame picks up anything just typed.

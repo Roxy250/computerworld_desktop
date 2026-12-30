@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Previews: full window height on the right, framed like a photo; more pages with the corner arrows or the
+  arrow keys while the mouse is over the preview.
+- Billing: a duplex line reads "a duplex page".
 - Price list: Export CSV and Import CSV for Excel (owner only). Import first shows what will be added or
   changed and which rows are wrong; services missing from the file are never deleted.
 - Billing: part cash, part UPI. UPI asks only for the shortfall, or the odd amount so round notes go back;

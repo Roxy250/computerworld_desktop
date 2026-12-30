@@ -108,8 +108,10 @@ file names (done, waiting for the owner's check). UI redesign: proposal sent, wa
 2. Price list CSV export and import (`csv.rs`, `import.rs`): built, waiting for the owner's approval.
    Owner only; match by category + name, so a renamed service is added as new. Check on the PC: the file
    dialogs, and saving from Excel as "CSV UTF-8".
-3. Full-window framed previews on all tool screens, with page arrows (click, or arrow keys while the
-   mouse is over the preview): not started.
+3. Full-window framed previews (`cw-ui/preview.rs`) on all tool screens, with page arrows: built,
+   waiting for the owner's approval. Print window preview unchanged.
+
+Owner, 31 Dec: duplex stays priced per duplex page and slabs count physical pages (no price change).
 
 **UI redesign (merged into main 29 Dec):** side menu, shared styling and the Billing page are built
 and waiting for the owner's approval of the screenshot; other screens follow one at a time. Cards are

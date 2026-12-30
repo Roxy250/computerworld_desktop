@@ -254,11 +254,10 @@ impl QrScreen {
     }
 
     fn show_result(&mut self, ui: &mut Ui) {
-        let Some(code) = &self.code else {
+        if self.code.is_none() {
             ui.weak(&self.missing);
             return;
-        };
-        ui.image((code.texture.id(), egui::vec2(280.0, 280.0)));
+        }
         ui.horizontal(|ui| {
             ui.label("Print size");
             let size = egui::DragValue::new(&mut self.size_mm).range(20.0..=190.0);
@@ -310,7 +309,10 @@ impl QrScreen {
                 &mut self.message,
             );
             left.weak("Scan it with a phone before printing many.");
-            self.show_result(right);
+            self.show_result(left);
+            if let Some(code) = &self.code {
+                cw_ui::preview::pages(right, std::slice::from_ref(&code.texture));
+            }
         });
         if before != (self.kind, self.fields.clone(), self.chosen.clone()) {
             self.message = None;

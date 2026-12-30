@@ -336,11 +336,7 @@ impl FormsScreen {
         let choice = self.choice();
         let mut save = false;
         ui.vertical(|ui| match &self.result {
-            Some((made, Ok((data, preview)))) => {
-                // Enlarged so it can be checked, but not so far that it blurs.
-                let size = preview.resolution_vec2();
-                let scale = (ui.available_width() / size.x).min(VIEW / size.y).min(3.0);
-                ui.image((preview.id(), size * scale));
+            Some((made, Ok((data, _)))) => {
                 ui.label(format!(
                     "{} x {} px, {:.1} KB",
                     made.spec.width,
@@ -370,7 +366,11 @@ impl FormsScreen {
             let [left, right] = columns else { return };
             self.show_controls(left, &ctx);
             if self.source.is_some() {
-                self.show_result(right);
+                self.show_result(left);
+                if let Some((_, Ok((_, preview)))) = &self.result {
+                    // Enlarged so it can be checked, but not so far that it blurs.
+                    cw_ui::preview::framed(right, std::slice::from_ref(preview), 3.0);
+                }
             }
         });
     }

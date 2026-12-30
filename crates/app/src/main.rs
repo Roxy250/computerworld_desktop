@@ -115,7 +115,13 @@ impl App {
 
     fn show_header(&mut self, ui: &mut egui::Ui) {
         egui::Panel::top("header").show(ui, |ui| {
-            ui.horizontal(|ui| {
+            // With a preview on screen the title bar ends where the preview starts.
+            let width = cw_ui::preview::left_edge(ui.ctx()).map_or(ui.available_width(), |left| {
+                left - ui.max_rect().left() - cw_ui::tokens::SPACE
+            });
+            let size = egui::vec2(width, ui.spacing().interact_size.y);
+            let row = egui::Layout::left_to_right(egui::Align::Center);
+            ui.allocate_ui_with_layout(size, row, |ui| {
                 ui.heading(self.page.title());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if self.page != Page::Billing && ui.button("New bill (F2)").clicked() {
