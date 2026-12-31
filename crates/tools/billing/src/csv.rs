@@ -7,7 +7,21 @@ use crate::money;
 use crate::rule::Rule;
 use crate::store::{Service, Store, fail};
 
-const HEADER: [&str; 5] = ["category", "name", "price rule", "government fee", "shown"];
+/// An example to fill in, offered as a download. Nothing in it is in the app.
+pub const SAMPLE: &str = include_str!("sample.csv");
+
+const HEADER: [&str; 10] = [
+    "id",
+    "category",
+    "card",
+    "option",
+    "priority",
+    "shortcut",
+    "my fee",
+    "government fee",
+    "unit",
+    "shown",
+];
 
 #[derive(Debug, Default)]
 pub struct Plan {
@@ -17,6 +31,8 @@ pub struct Plan {
     pub same: usize,
     /// Row number as Excel shows it, and what is wrong.
     pub wrong: Vec<(usize, String)>,
+    /// Services the file does not mention. They stay.
+    pub missing: Vec<(i64, String)>,
 }
 
 fn quoted(field: &str) -> String {
@@ -31,11 +47,21 @@ fn quoted(field: &str) -> String {
 pub fn export(services: &[Service]) -> String {
     let mut text = format!("\u{feff}{}\r\n", HEADER.join(","));
     for s in services {
+        let (card, option) = s.parts();
         let row = [
+            s.id.to_string(),
             quoted(&s.category),
-            quoted(&s.name),
+            quoted(card),
+            quoted(option),
+            if s.priority > 0 {
+                s.priority.to_string()
+            } else {
+                String::new()
+            },
+            quoted(&s.shortcut),
             quoted(&s.rule.text()),
             money::plain(s.cost),
+            quoted(&s.unit),
             if s.shown { "yes" } else { "no" }.to_owned(),
         ];
         text += &row.join(",");
@@ -76,106 +102,190 @@ fn key(category: &str, name: &str) -> (String, String) {
     (category.to_lowercase(), name.to_lowercase())
 }
 
-/// One row as a service, keeping the id of the one it replaces.
-fn service(cells: [&str; 5], old: Option<&Service>) -> std::result::Result<Service, String> {
-    let [category, name, price, fee, shown] = cells;
-    if name.is_empty() {
-        return Err("No name.".to_owned());
+/// One service from its cells, in `HEADER` order. The table on screen uses it too.
+pub fn service(cells: [&str; 10]) -> std::result::Result<Service, String> {
+    let [
+        id,
+        category,
+        card,
+        option,
+        priority,
+        shortcut,
+        price,
+        fee,
+        unit,
+        shown,
+    ] = cells.map(str::trim);
+    if card.is_empty() {
+        return Err("No card name.".to_owned());
     }
-    let rule =
-        Rule::parse(price).ok_or_else(|| format!("{name}: price \"{price}\" is not read."))?;
+    if card.contains(": ") {
+        return Err(format!("{card}: a card name cannot hold \": \"."));
+    }
+    let name = if option.is_empty() {
+        card.to_owned()
+    } else {
+        format!("{card}: {option}")
+    };
+    let number = |text: &str, what: &str| match text {
+        "" => Ok(0),
+        text => text
+            .parse::<u32>()
+            .map_err(|_| format!("{name}: {what} must be a whole number.")),
+    };
+    let rule = Rule::parse(price).ok_or_else(|| format!("{name}: fee \"{price}\" is not read."))?;
     let cost = match fee {
         "" | "0" => 0,
-        fee => {
-            money::parse(fee).ok_or_else(|| format!("{name}: fee \"{fee}\" is not an amount."))?
-        }
+        fee => money::parse(fee)
+            .ok_or_else(|| format!("{name}: government fee \"{fee}\" is not an amount."))?,
     };
+    if shortcut.starts_with(|c: char| c.is_ascii_digit()) || shortcut.contains(char::is_whitespace)
+    {
+        return Err(format!(
+            "{name}: a shortcut has no spaces and does not start with a number."
+        ));
+    }
     let shown = match shown.to_lowercase().as_str() {
-        "" => old.is_none_or(|s| s.shown),
-        "yes" | "true" | "1" => true,
+        "" | "yes" | "true" | "1" => true,
         "no" | "false" | "0" => false,
         _ => return Err(format!("{name}: shown must be yes or no.")),
     };
     Ok(Service {
-        id: old.map_or(0, |s| s.id),
-        name: name.to_owned(),
-        category: category.to_owned(),
+        id: i64::from(number(id, "id")?),
+        category: if category.is_empty() {
+            "Other".to_owned()
+        } else {
+            category.to_owned()
+        },
+        priority: number(priority, "priority")?,
+        shortcut: shortcut.to_lowercase(),
+        unit: unit.to_owned(),
+        name,
         rule,
         cost,
         shown,
     })
 }
 
-/// What importing `data` would do. `deleted` holds the category and name of deleted services.
-pub fn plan(data: &[u8], services: &[Service], deleted: &[(String, String)]) -> Result<Plan> {
-    let bad = |text: &str| AppError::InvalidInput(text.to_owned());
+/// What importing `data` would do. `deleted` holds the id, category and name of
+/// deleted services. A row replaces the service with its id; without an id, the one
+/// with the same category and name.
+pub fn plan(data: &[u8], services: &[Service], deleted: &[(i64, String, String)]) -> Result<Plan> {
+    let bad = |text: String| AppError::InvalidInput(text);
     let text = std::str::from_utf8(data)
-        .map_err(|_| bad("In Excel, save the file as \"CSV UTF-8\" and try again."))?;
+        .map_err(|_| bad("In Excel, save the file as \"CSV UTF-8\" and try again.".to_owned()))?;
     let rows = rows(text);
     let head: Vec<String> = rows
         .first()
         .map(|r| r.iter().map(|c| c.trim().to_lowercase()).collect())
         .unwrap_or_default();
-    let mut at = [0; 5];
+    let mut at = [0; 10];
     for (slot, wanted) in at.iter_mut().zip(HEADER) {
-        *slot = head.iter().position(|h| h == wanted).ok_or_else(|| {
-            bad("The first row must be: category, name, price rule, government fee, shown.")
-        })?;
+        *slot = head
+            .iter()
+            .position(|h| h == wanted)
+            .ok_or_else(|| bad(format!("The first row must be: {}.", HEADER.join(", "))))?;
     }
     let mut plan = Plan::default();
-    let mut seen = Vec::new();
+    // Every service the file speaks of, and the names, ids and shortcuts it has used.
+    let (mut ids, mut names) = (Vec::new(), Vec::new());
+    let mut read: Vec<(usize, Service)> = Vec::new();
     for (index, row) in rows.iter().enumerate().skip(1) {
         if row.iter().all(|c| c.trim().is_empty()) {
             continue;
         }
         let number = index + 1;
-        let mut cells = at.map(|i| row.get(i).map_or("", |c| c.trim()));
-        if cells[0].is_empty() {
-            cells[0] = "Other";
-        }
-        let found = key(cells[0], cells[1]);
-        if seen.contains(&found) {
-            let text = format!("{}: listed twice in the file.", cells[1]);
-            plan.wrong.push((number, text));
+        let mut new = match service(at.map(|i| row.get(i).map_or("", String::as_str))) {
+            Ok(new) => new,
+            Err(text) => {
+                plan.wrong.push((number, text));
+                continue;
+            }
+        };
+        let found = key(&new.category, &new.name);
+        let old = if new.id > 0 {
+            services.iter().find(|s| s.id == new.id)
+        } else {
+            services.iter().find(|s| key(&s.category, &s.name) == found)
+        };
+        let gone = deleted
+            .iter()
+            .any(|(id, c, n)| *id == new.id || (new.id == 0 && key(c, n) == found));
+        let wrong = if old.is_none() && gone {
+            Some("was deleted. Restore it first.")
+        } else if old.is_none() && new.id > 0 {
+            Some("no service has this ID. Leave the ID empty to add it.")
+        } else {
+            new.id = old.map_or(0, |s| s.id);
+            (names.contains(&found) || (new.id > 0 && ids.contains(&new.id)))
+                .then_some("listed twice in the file.")
+        };
+        if let Some(wrong) = wrong {
+            plan.wrong.push((number, format!("{}: {wrong}", new.name)));
+            // Still mentioned, so not reported as missing.
+            ids.extend(old.map(|s| s.id));
             continue;
         }
-        let old = services.iter().find(|s| key(&s.category, &s.name) == found);
-        if old.is_none() && deleted.iter().any(|(c, n)| key(c, n) == found) {
-            let text = format!("{}: was deleted. Restore it first.", cells[1]);
-            plan.wrong.push((number, text));
+        names.push(found);
+        ids.push(new.id);
+        read.push((number, new));
+    }
+    plan.missing = services
+        .iter()
+        .filter(|s| !ids.contains(&s.id))
+        .map(|s| (s.id, s.name.clone()))
+        .collect();
+    // A shortcut may belong to one service only, after the import.
+    let mut taken: Vec<&str> = services
+        .iter()
+        .filter(|s| !read.iter().any(|r| r.1.id == s.id))
+        .map(|s| s.shortcut.as_str())
+        .filter(|k| !k.is_empty())
+        .collect();
+    let mut keep = Vec::new();
+    for (number, new) in &read {
+        if !new.shortcut.is_empty() && taken.contains(&new.shortcut.as_str()) {
+            let text = format!("{}: shortcut \"{}\" is used twice.", new.name, new.shortcut);
+            plan.wrong.push((*number, text));
             continue;
         }
-        match (service(cells, old), old) {
-            (Err(text), _) => plan.wrong.push((number, text)),
-            (Ok(new), None) => plan.add.push(new),
-            (Ok(new), Some(old)) if &new == old => plan.same += 1,
-            (Ok(new), Some(old)) => plan.change.push((old.clone(), new)),
+        taken.push(&new.shortcut);
+        keep.push(new.clone());
+    }
+    for new in keep {
+        match services.iter().find(|s| s.id == new.id) {
+            None => plan.add.push(new),
+            Some(old) if old == &new => plan.same += 1,
+            Some(old) => plan.change.push((old.clone(), new)),
         }
-        seen.push(found);
     }
     Ok(plan)
 }
 
 impl Store {
-    /// Category and name of the deleted services.
-    pub fn deleted_keys(&self) -> Result<Vec<(String, String)>> {
+    /// Id, category and name of the deleted services.
+    pub fn deleted_keys(&self) -> Result<Vec<(i64, String, String)>> {
         let mut query = self
             .db
-            .prepare("SELECT category, name FROM services WHERE removed = 1")
+            .prepare("SELECT id, category, name FROM services WHERE removed = 1")
             .map_err(fail)?;
         let rows = query
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .map_err(fail)?;
         rows.collect::<rusqlite::Result<_>>().map_err(fail)
     }
 
-    /// All of the plan or none of it.
-    pub fn import(&self, plan: &Plan) -> Result<()> {
+    /// All of these or none of them.
+    pub fn save_all<'a>(&self, services: impl IntoIterator<Item = &'a Service>) -> Result<()> {
         let tx = self.db.unchecked_transaction().map_err(fail)?;
-        for service in plan.add.iter().chain(plan.change.iter().map(|c| &c.1)) {
+        for service in services {
             self.save_service(service)?;
         }
         tx.commit().map_err(fail)
+    }
+
+    pub fn import(&self, plan: &Plan) -> Result<()> {
+        self.save_all(plan.add.iter().chain(plan.change.iter().map(|c| &c.1)))
     }
 }
 
@@ -184,30 +294,34 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_file_exported_reads_back_and_bad_rows_are_named() {
+    fn ids_replace_instead_of_adding_twice() {
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();
-        let services = store.services().unwrap();
-        let mut file = export(&services);
-        let same = plan(file.as_bytes(), &services, &[]).unwrap();
+        assert!(store.services().unwrap().is_empty());
+        let first = plan(SAMPLE.as_bytes(), &[], &[]).unwrap();
         assert_eq!(
-            (same.add.len(), same.change.len()),
-            (0, 0),
+            (first.add.len(), first.wrong.len()),
+            (4, 0),
             "{:?}",
-            same.wrong
+            first.wrong
         );
-
-        file +=
-            "Print,\"New, \"\"big\"\"\",\"1=5, 21=4\",2,TRUE\r\n,Broken,abc,,\r\nPrint,Old,5,,\r\n";
-        let deleted = [("Print".to_owned(), "Old".to_owned())];
-        let changed = file.replacen(",yes\r\n", ",no\r\n", 1);
-        let found = plan(changed.as_bytes(), &services, &deleted).unwrap();
+        store.import(&first).unwrap();
+        let services = store.services().unwrap();
+        let file = export(&services);
+        let again = plan(file.as_bytes(), &services, &[]).unwrap();
+        assert_eq!((again.same, again.add.len(), again.change.len()), (4, 0, 0));
+        // Renamed with its id: the same service. A repeated shortcut and a stray id are wrong.
+        let renamed = file.replace("Example card", "PAN card")
+            + ",Print,Poster,,,x,5,,,\r\n999,Print,Nothing,,,,5,,,\r\n";
+        let found = plan(renamed.as_bytes(), &services, &[]).unwrap();
         assert_eq!(
-            (found.add.len(), found.change.len(), found.wrong.len()),
-            (1, 1, 2)
+            (found.change.len(), found.add.len(), found.wrong.len()),
+            (1, 0, 2)
         );
-        assert_eq!(found.add[0].name, "New, \"big\"");
         store.import(&found).unwrap();
-        assert_eq!(store.services().unwrap().len(), services.len() + 1);
+        assert_eq!(store.services().unwrap().len(), 4);
+        let header = HEADER.join(",");
+        let none = plan(header.as_bytes(), &services, &[]).unwrap();
+        assert_eq!(none.missing.len(), 4);
         assert!(plan(b"name,price\r\n", &services, &[]).is_err());
     }
 }

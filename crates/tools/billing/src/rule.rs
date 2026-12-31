@@ -12,6 +12,8 @@ pub enum Rule {
     Extra { first: i64, each: i64 },
     /// "min 15=10, 30=20": the price for up to that many minutes.
     Minutes(Vec<(u32, i64)>),
+    /// "min 15=10, 60=40, then 20": past the last step, this for each started hour.
+    Hourly(Vec<(u32, i64)>, i64),
 }
 
 /// "1=5, 21=4" with the numbers strictly rising.
@@ -40,7 +42,10 @@ impl Rule {
     pub fn parse(text: &str) -> Option<Self> {
         let text = text.trim();
         if let Some(rest) = text.strip_prefix("min ") {
-            return steps(rest).map(Self::Minutes);
+            return match rest.split_once(", then ") {
+                Some((first, hour)) => Some(Self::Hourly(steps(first)?, money::parse(hour)?)),
+                None => steps(rest).map(Self::Minutes),
+            };
         }
         if text.contains('=') {
             // Quantity rates must say what one piece costs.
@@ -66,6 +71,22 @@ impl Rule {
                 format!("{} +{}", money::plain(*first), money::plain(*each))
             }
             Self::Minutes(s) => format!("min {}", list(s)),
+            Self::Hourly(s, hour) => format!("min {}, then {}", list(s), money::plain(*hour)),
+        }
+    }
+
+    /// The same rule with `fee` added to every price in it.
+    pub fn plus(&self, fee: i64) -> Self {
+        let add = |s: &[(u32, i64)]| s.iter().map(|&(n, p)| (n, p + fee)).collect();
+        match self {
+            Self::Flat(p) => Self::Flat(p + fee),
+            Self::Quantity(s) => Self::Quantity(add(s)),
+            Self::Extra { first, each } => Self::Extra {
+                first: first + fee,
+                each: each + fee,
+            },
+            Self::Minutes(s) => Self::Minutes(add(s)),
+            Self::Hourly(s, hour) => Self::Hourly(add(s), *hour),
         }
     }
 
@@ -74,7 +95,9 @@ impl Rule {
         match self {
             Self::Flat(p) => *p,
             Self::Extra { first, .. } => *first,
-            Self::Quantity(s) | Self::Minutes(s) => s.first().map_or(0, |s| s.1),
+            Self::Quantity(s) | Self::Minutes(s) | Self::Hourly(s, _) => {
+                s.first().map_or(0, |s| s.1)
+            }
         }
     }
 
@@ -84,6 +107,16 @@ impl Rule {
             Self::Flat(p) => p * n,
             Self::Quantity(s) => s.iter().rfind(|s| s.0 <= qty).map_or(0, |s| s.1 * n),
             Self::Extra { first, each } => first + each * (n - 1).max(0),
+            Self::Hourly(s, hour) => {
+                let Some(&(longest, price)) = s.last() else {
+                    return 0;
+                };
+                if qty > longest {
+                    price + hour * i64::from((qty - longest).div_ceil(60))
+                } else {
+                    s.iter().find(|s| qty <= s.0).map_or(0, |s| s.1)
+                }
+            }
             Self::Minutes(s) => {
                 let Some(&(longest, price)) = s.last() else {
                     return 0;
@@ -102,7 +135,7 @@ impl Rule {
     /// Quantity a new bill line starts with, and what - and + change it by.
     pub fn step(&self) -> u32 {
         match self {
-            Self::Minutes(s) => s.first().map_or(1, |s| s.0),
+            Self::Minutes(s) | Self::Hourly(s, _) => s.first().map_or(1, |s| s.0),
             _ => 1,
         }
     }
@@ -114,7 +147,7 @@ impl Rule {
             Self::Flat(_) => p,
             Self::Quantity(_) => format!("{p}, less for more"),
             Self::Extra { each, .. } => format!("{p}, extra {}", money::rupees(*each)),
-            Self::Minutes(_) => format!("from {p}, by minutes"),
+            Self::Minutes(_) | Self::Hourly(..) => format!("from {p}, by minutes"),
         }
     }
 }
@@ -134,6 +167,14 @@ mod tests {
         assert_eq!(total(net, 16), Some(2000));
         assert_eq!(total(net, 60), Some(4000));
         assert_eq!(total(net, 75), Some(5000));
+        let hourly = "min 15=10, 60=40, then 20";
+        assert_eq!(total(hourly, 60), Some(4000));
+        assert_eq!(total(hourly, 75), Some(6000));
+        assert_eq!(total(hourly, 180), Some(8000));
+        assert_eq!(
+            Rule::parse(hourly).map(|r| r.text()).as_deref(),
+            Some(hourly)
+        );
         for bad in ["", "2=5", "1=5, 1=4", "25 +", "min x"] {
             assert_eq!(Rule::parse(bad), None, "{bad}");
         }

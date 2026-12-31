@@ -9,7 +9,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::rule::Rule;
 use crate::sale::Line;
-use crate::schema::{CATALOG, SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, VERSION};
+use crate::schema::{SCHEMA, SCHEMA_2, SCHEMA_3, SCHEMA_4, SCHEMA_5, SCHEMA_6, VERSION};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
@@ -35,10 +35,46 @@ pub struct Service {
     pub id: i64,
     pub name: String,
     pub category: String,
+    /// The shop's own fee.
     pub rule: Rule,
-    /// Government fee included in the price.
+    /// Government fee per piece, added to the shop's fee on the bill.
     pub cost: i64,
     pub shown: bool,
+    /// Order among the options of one card; 0 comes after the numbered ones.
+    pub priority: u32,
+    /// Typed after a quantity to add it; empty for none.
+    pub shortcut: String,
+    pub unit: String,
+}
+
+impl Default for Service {
+    fn default() -> Self {
+        Self {
+            id: 0,
+            name: String::new(),
+            category: String::new(),
+            rule: Rule::Flat(0),
+            cost: 0,
+            shown: true,
+            priority: 0,
+            shortcut: String::new(),
+            unit: String::new(),
+        }
+    }
+}
+
+impl Service {
+    /// What the customer pays: the shop's fee and the government's.
+    pub fn charged(&self) -> Rule {
+        self.rule.plus(self.cost)
+    }
+
+    /// Card and option; the name holds both as "Card: option".
+    pub fn parts(&self) -> (&str, &str) {
+        self.name
+            .split_once(": ")
+            .unwrap_or((self.name.as_str(), ""))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,34 +97,10 @@ pub(crate) fn now() -> String {
     Local::now().format("%Y-%m-%d %H:%M:%S").to_string()
 }
 
-/// All of it or nothing: a failure leaves the records at the old version.
+/// All of it or nothing: a failure leaves the records at the old version. No services
+/// come with the app; the owner brings them.
 fn upgrade_3(db: &Connection) -> Result<()> {
     db.execute_batch(SCHEMA_3).map_err(fail)?;
-    let mut insert = db
-        .prepare(
-            "INSERT INTO services (category, name, rule, price, shown) VALUES (?1, ?2, ?3, ?4, ?5)",
-        )
-        .map_err(fail)?;
-    for row in CATALOG.lines() {
-        let mut part = row.split('\t');
-        let (Some(category), Some(name), Some(text), Some(shown)) =
-            (part.next(), part.next(), part.next(), part.next())
-        else {
-            continue;
-        };
-        let Some(rule) = Rule::parse(text) else {
-            continue;
-        };
-        insert
-            .execute(params![
-                category,
-                name,
-                rule.text(),
-                rule.headline(),
-                shown == "1"
-            ])
-            .map_err(fail)?;
-    }
     db.execute_batch("PRAGMA user_version = 3; COMMIT;")
         .map_err(fail)
 }
@@ -133,6 +145,9 @@ impl Store {
         if version < 5 {
             db.execute_batch(SCHEMA_5).map_err(fail)?;
         }
+        if version < 6 {
+            db.execute_batch(SCHEMA_6).map_err(fail)?;
+        }
         Ok(Self { db })
     }
 
@@ -140,8 +155,8 @@ impl Store {
         let mut query = self
             .db
             .prepare(
-                "SELECT id, name, category, price, rule, cost, shown FROM services
-                 WHERE removed = 0 ORDER BY id",
+                "SELECT id, name, category, price, rule, cost, shown, priority, shortcut, unit
+                 FROM services WHERE removed = 0 ORDER BY id",
             )
             .map_err(fail)?;
         let rows = query
@@ -155,6 +170,9 @@ impl Store {
                     rule: Rule::parse(&rule).unwrap_or(Rule::Flat(price)),
                     cost: r.get(5)?,
                     shown: r.get(6)?,
+                    priority: r.get(7)?,
+                    shortcut: r.get(8)?,
+                    unit: r.get(9)?,
                 })
             })
             .map_err(fail)?;
@@ -216,18 +234,23 @@ impl Store {
             service.rule.text(),
             service.cost,
             service.shown,
+            service.priority,
+            service.shortcut.trim(),
+            service.unit.trim(),
         ];
         if service.id == 0 {
             self.db.execute(
-                "INSERT INTO services (name, category, price, rule, cost, shown)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT INTO services
+                 (name, category, price, rule, cost, shown, priority, shortcut, unit)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 values,
             )
         } else {
             self.db.execute(
                 &format!(
                     "UPDATE services SET name = ?1, category = ?2, price = ?3, rule = ?4,
-                     cost = ?5, shown = ?6 WHERE id = {}",
+                     cost = ?5, shown = ?6, priority = ?7, shortcut = ?8, unit = ?9
+                     WHERE id = {}",
                     service.id
                 ),
                 values,
@@ -417,26 +440,22 @@ mod tests {
         drop(old);
         let store = Store::open(&path).unwrap();
         assert_eq!(store.last_sale().unwrap().unwrap().total, 5);
-        assert!(dir.join("billing before update 5.db").exists());
+        assert!(dir.join("billing before update 6.db").exists());
+        // Earlier services are cleared; the app brings none of its own.
+        assert!(store.services().unwrap().is_empty());
+        assert!(store.removed_services().unwrap().is_empty());
+        let new = Service {
+            name: "Scan".to_owned(),
+            rule: Rule::Flat(1000),
+            ..Service::default()
+        };
+        store.save_service(&new).unwrap();
         let services = store.services().unwrap();
-        let rows = CATALOG.lines().count();
-        assert_eq!(
-            services.len(),
-            5 + rows,
-            "every catalogue row must be readable"
-        );
-        assert!(services[..5].iter().all(|s| !s.shown));
-        store.save_service(&services[5]).unwrap();
-        store.set_removed(services[5].id, true).unwrap();
-        assert_eq!(store.services().unwrap().len(), services.len() - 1);
+        store.set_removed(services[0].id, true).unwrap();
+        assert!(store.services().unwrap().is_empty());
         assert_eq!(store.removed_services().unwrap().len(), 1);
-        store.set_removed(services[5].id, false).unwrap();
+        store.set_removed(services[0].id, false).unwrap();
         assert_eq!(store.services().unwrap(), services);
-        let kept: i64 = store
-            .db
-            .query_row("SELECT COUNT(*) FROM changes", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(kept, 3);
         drop(store);
         std::fs::remove_dir_all(dir).unwrap();
     }

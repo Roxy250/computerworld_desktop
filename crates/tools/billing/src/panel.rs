@@ -223,9 +223,11 @@ impl Billing {
                 match qty {
                     Some(qty) => {
                         self.sale
-                            .add_many(&service.name, &service.rule, service.cost, qty)
+                            .add_many(&service.name, &service.charged(), service.cost, qty)
                     }
-                    None => self.sale.add(&service.name, &service.rule, service.cost),
+                    None => self
+                        .sale
+                        .add(&service.name, &service.charged(), service.cost),
                 }
             }
             return;
@@ -237,7 +239,7 @@ impl Billing {
                     for (index, service) in found.iter().enumerate() {
                         let marked = marking && index == self.picked;
                         let button = egui::Button::new(&service.name)
-                            .right_text(service.rule.label())
+                            .right_text(service.charged().label())
                             .selected(marked)
                             .truncate()
                             .min_size(egui::vec2(0.0, cw_ui::tokens::BUTTON_HEIGHT));
@@ -253,7 +255,8 @@ impl Billing {
                 });
             });
         if let Some(service) = add {
-            self.sale.add(&service.name, &service.rule, service.cost);
+            self.sale
+                .add(&service.name, &service.charged(), service.cost);
             self.search.clear();
             self.picking = false;
             self.picked = 0;

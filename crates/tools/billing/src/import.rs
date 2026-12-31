@@ -16,7 +16,12 @@ fn summary(s: &Service) -> String {
         String::new()
     };
     let hidden = if s.shown { "" } else { ", hidden" };
-    format!("{}{fee}{hidden}", s.rule.text())
+    let short = if s.shortcut.is_empty() {
+        String::new()
+    } else {
+        format!(", shortcut {}", s.shortcut)
+    };
+    format!("{}{fee}{short}{hidden}", s.rule.text())
 }
 
 impl Billing {
@@ -26,6 +31,15 @@ impl Billing {
         {
             // Excel keeps a file open locked, which is the usual reason this fails.
             match std::fs::write(path, csv::export(&self.services)) {
+                Ok(()) => self.error = None,
+                Err(e) => self.report(&e.into()),
+            }
+        }
+        if ui.button("Sample CSV").clicked()
+            && let Some(path) = files::pick_save("sample price list.csv", "CSV", "csv")
+        {
+            let text = format!("\u{feff}{}", csv::SAMPLE);
+            match std::fs::write(path, text) {
                 Ok(()) => self.error = None,
                 Err(e) => self.report(&e.into()),
             }
@@ -41,6 +55,7 @@ impl Billing {
                 Ok(plan) => {
                     self.import = Some(plan);
                     self.error = None;
+                    self.note = None;
                 }
                 Err(e) => self.report(&e),
             }
@@ -57,7 +72,13 @@ impl Billing {
             plan.same,
             plan.wrong.len()
         ));
-        ui.label("Services missing from the file stay as they are.");
+        if !plan.missing.is_empty() {
+            let text = format!(
+                "{} not in the file. They stay as they are.",
+                plan.missing.len()
+            );
+            ui.label(text);
+        }
         let (mut import, mut cancel) = (false, false);
         ui.horizontal(|ui| {
             ui.add_enabled_ui(count > 0, |ui| {
@@ -88,6 +109,13 @@ impl Billing {
                     ));
                 }
             }
+            if !plan.missing.is_empty() {
+                ui.add_space(tokens::SPACE);
+                ui.strong("Not in the file (kept)");
+                for (id, name) in &plan.missing {
+                    ui.label(format!("ID {id}: {name}"));
+                }
+            }
             if !plan.add.is_empty() {
                 ui.add_space(tokens::SPACE);
                 ui.strong("New");
@@ -100,6 +128,13 @@ impl Billing {
             match store.import(&plan) {
                 Ok(()) => {
                     self.error = None;
+                    self.note = Some(format!(
+                        "Imported: {} added, {} updated, {} not in the file.",
+                        plan.add.len(),
+                        plan.change.len(),
+                        plan.missing.len()
+                    ));
+                    self.prices.edits_clear();
                     self.reload();
                 }
                 Err(e) => {

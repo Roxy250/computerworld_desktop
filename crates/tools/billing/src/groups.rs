@@ -156,8 +156,7 @@ mod tests {
                 name: (*n).to_owned(),
                 category: String::new(),
                 rule: Rule::Flat(100),
-                cost: 0,
-                shown: true,
+                ..Service::default()
             })
             .collect();
         let groups = group(&services.iter().collect::<Vec<_>>());

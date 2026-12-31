@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased
+- Price list: an editable table; every service has an ID, card, option, priority, shortcut and unit.
+  CSV import replaces by ID and lists what it leaves alone; a sample CSV can be downloaded. The app
+  brings no services, and earlier ones are cleared once (database step 6, backup first). The bill
+  adds the government fee to the shop's fee. Internet rules can end ", then 20" for each later hour.
 - Billing: no more light lines across the UPI QR.
 - Previews: full window height on the right, framed like a photo; more pages with the corner arrows or the
   arrow keys while the mouse is over the preview.

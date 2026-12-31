@@ -1,6 +1,6 @@
 //! Database layout, one step per version. A released step is never edited.
 
-pub const VERSION: i64 = 5;
+pub const VERSION: i64 = 6;
 
 /// Version 2: customers, applications, and a copy of every record kept before it is changed.
 pub const SCHEMA_2: &str = "
@@ -62,7 +62,7 @@ COMMIT;
 ";
 
 /// Version 3: categories, price rules, government fees, and the shop's services.
-/// The caller inserts the catalogue and commits.
+/// The caller commits.
 pub const SCHEMA_3: &str = "
 BEGIN;
 ALTER TABLE sale_lines ADD COLUMN amount INTEGER;
@@ -102,5 +102,20 @@ PRAGMA user_version = 5;
 COMMIT;
 ";
 
-/// The owner's rate list: category, name, price rule, shown.
-pub const CATALOG: &str = include_str!("catalog.tsv");
+/// Version 6: options, priority, shortcut and unit. The services that came with the
+/// app are cleared (kept, marked 2), so the owner starts from their own file.
+pub const SCHEMA_6: &str = "
+BEGIN;
+ALTER TABLE services ADD COLUMN priority INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE services ADD COLUMN shortcut TEXT NOT NULL DEFAULT '';
+ALTER TABLE services ADD COLUMN unit TEXT NOT NULL DEFAULT '';
+UPDATE services SET removed = 2;
+DROP TRIGGER services_old;
+CREATE TRIGGER services_old BEFORE UPDATE ON services BEGIN
+    INSERT INTO changes VALUES (datetime('now', 'localtime'), 'service', old.id,
+        json_object('name', old.name, 'category', old.category, 'price', old.price,
+            'rule', old.rule, 'cost', old.cost, 'shown', old.shown,
+            'priority', old.priority, 'shortcut', old.shortcut, 'unit', old.unit)); END;
+PRAGMA user_version = 6;
+COMMIT;
+";

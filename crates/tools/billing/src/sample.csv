@@ -1,0 +1,5 @@
+id,category,card,option,priority,shortcut,my fee,government fee,unit,shown
+,Print and Xerox,Xerox,A4,1,x,"1=3, 21=2.5, 51=2",0,page,yes
+,Print and Xerox,Xerox,A4 duplex,2,x2,"1=4, 21=3.5, 51=3",0,duplex page,yes
+,Internet,Internet,Desktop,1,d,"min 15=10, 30=20, 45=30, 60=40",0,minute,yes
+,Government,Example card,New,1,,100,50,item,yes

@@ -65,6 +65,8 @@ pub struct Billing {
     upi_ref: Option<String>,
     /// A CSV file read and waiting for the owner to import it.
     import: Option<csv::Plan>,
+    /// What the last import did.
+    note: Option<String>,
     /// Which of the offered UPI amounts the QR shows.
     upi_pick: usize,
     /// Change from the last sale, shown until the next item.
@@ -117,6 +119,7 @@ impl Billing {
             upi_id: String::new(),
             upi_ref: None,
             import: None,
+            note: None,
             upi_pick: 0,
             returned: None,
             typing_at_start: false,

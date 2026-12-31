@@ -143,7 +143,7 @@ impl Cards {
         match group.kind {
             Kind::Single => {
                 if let Some(service) = group.members.first() {
-                    muted(&mut child, service.rule.label(), palette);
+                    muted(&mut child, service.charged().label(), palette);
                     if response.clicked() {
                         *picked = Some((service.clone(), None));
                     }
@@ -233,9 +233,9 @@ impl Cards {
             size: choice.size,
             duplex: choice.duplex,
         });
-        let added = add_row(ui, service.map(|s| s.rule.total(1)));
+        let added = add_row(ui, service.map(|s| s.charged().total(1)));
         if let Some(service) = service {
-            ui.weak(rate_text(service.rule.total(1), choice.duplex));
+            ui.weak(rate_text(service.charged().total(1), choice.duplex));
         }
         if added && let Some(service) = service {
             *picked = Some((service.clone(), None));
@@ -265,7 +265,7 @@ impl Cards {
             return;
         };
         let steps: Vec<u32> = match &service.rule {
-            Rule::Minutes(s) => s.iter().map(|s| s.0).collect(),
+            Rule::Minutes(s) | Rule::Hourly(s, _) => s.iter().map(|s| s.0).collect(),
             _ => Vec::new(),
         };
         if !steps.contains(&self.minutes) {
@@ -278,7 +278,7 @@ impl Cards {
                 }
             }
         });
-        if add_row(ui, Some(service.rule.total(self.minutes))) {
+        if add_row(ui, Some(service.charged().total(self.minutes))) {
             *picked = Some((service.clone(), Some(self.minutes)));
             self.minutes = 0;
         }
@@ -385,7 +385,7 @@ impl Cards {
         let Some(service) = service else { return };
         muted(ui, &service.name, palette);
         let duplex = paper(&service.name).map(|p| p.duplex);
-        for (left, right) in price_lines(&service.rule, duplex) {
+        for (left, right) in price_lines(&service.charged(), duplex) {
             ui.horizontal(|ui| {
                 ui.label(left);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(right));
@@ -403,7 +403,7 @@ fn price_lines(rule: &Rule, duplex: Option<bool>) -> Vec<(String, String)> {
             line("First".to_owned(), *first),
             line("Each extra".to_owned(), *each),
         ],
-        Rule::Minutes(steps) => steps
+        Rule::Minutes(steps) | Rule::Hourly(steps, _) => steps
             .iter()
             .map(|&(n, p)| line(format!("Up to {n} minutes"), p))
             .collect(),
@@ -426,7 +426,7 @@ fn list(ui: &mut Ui, group: &Group, picked: &mut Option<Picked>) {
     ui.with_layout(Layout::top_down_justified(Align::LEFT), |ui| {
         for service in &group.members {
             let button = egui::Button::new(group.choice(service))
-                .right_text(service.rule.label())
+                .right_text(service.charged().label())
                 .truncate()
                 .min_size(vec2(0.0, tokens::BUTTON_HEIGHT));
             if ui.add(button).on_hover_text(&service.name).clicked() {
