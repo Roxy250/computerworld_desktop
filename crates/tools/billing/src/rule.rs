@@ -132,6 +132,17 @@ impl Rule {
         }
     }
 
+    /// Like `total`, with the quantity slab picked by `pages`, the job's page count.
+    pub fn total_at(&self, qty: u32, pages: u32) -> i64 {
+        match self {
+            Self::Quantity(s) => {
+                let each = s.iter().rfind(|s| s.0 <= pages).map_or(0, |s| s.1);
+                each * i64::from(qty)
+            }
+            _ => self.total(qty),
+        }
+    }
+
     /// Quantity a new bill line starts with, and what - and + change it by.
     pub fn step(&self) -> u32 {
         match self {

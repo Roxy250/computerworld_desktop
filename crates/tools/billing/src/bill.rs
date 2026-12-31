@@ -161,7 +161,11 @@ impl Billing {
             {
                 let pieces = i64::from(line.qty.max(1));
                 let each = (line.total() + pieces / 2) / pieces;
-                ui.weak(format!("{} × {} a {unit}", line.qty, rupees(each)));
+                let mut text = format!("{} × {} a {unit}", line.qty, rupees(each));
+                if line.pages > line.qty {
+                    text = format!("{text} ({} pages together)", line.pages);
+                }
+                ui.weak(text);
             }
             let choices = quick::variants(&line.name, &self.services);
             if !choices.is_empty() {

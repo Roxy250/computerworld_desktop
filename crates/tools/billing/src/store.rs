@@ -412,6 +412,7 @@ mod tests {
             rule: Rule::Flat(200),
             qty: 3,
             custom: None,
+            pages: 0,
             cost: 0,
             application: None,
         }

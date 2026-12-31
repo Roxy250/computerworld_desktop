@@ -39,12 +39,15 @@ impl Billing {
         }
         self.typing_at_start = ui.memory(|m| m.focused()).is_some();
         let mut pay = None;
+        self.sale.reprice(&self.services);
         egui::Panel::right("bill")
             .exact_size(cw_ui::tokens::BILL_PANEL_WIDTH)
             .resizable(false)
             .show_separator_line(false)
             .show(ui, |ui| self.bill(ui, &mut pay));
         egui::CentralPanel::default().show(ui, |ui| self.picker(ui, &mut pay));
+        // Anything just added or changed counts before money is taken.
+        self.sale.reprice(&self.services);
         let short = money::parse(&self.cash_given).is_some_and(|g| g < self.sale.due());
         match pay {
             // Short cash is never recorded as paid: the balance is asked by UPI.
@@ -200,7 +203,7 @@ impl Billing {
         };
         self.picked = self.picked.min(found.len().saturating_sub(1));
         if let Typed::Add(service, qty) = &typed {
-            let text = cards::preview(service, *qty);
+            let text = cards::preview(service, *qty, &self.sale, &services);
             ui.strong(format!("Enter adds {text}"));
         }
 

@@ -56,6 +56,17 @@ pub fn minutes_for(service: &Service, paise: i64) -> Option<u32> {
     }
 }
 
+/// Which page count picks this service's slab: `Some(true)` is the colour one,
+/// `Some(false)` Xerox and black and white printing. Flat prices are in neither.
+pub fn pool(service: &Service) -> Option<bool> {
+    let unit = service.unit.trim().to_lowercase();
+    if !matches!(service.rule, Rule::Quantity(_)) || !(unit == "page" || unit == "duplex page") {
+        return None;
+    }
+    let name = service.name.to_lowercase();
+    Some(name.contains("colour") || name.contains("color"))
+}
+
 /// The services of one card, the first by priority first.
 pub struct Card<'a> {
     pub category: &'a str,

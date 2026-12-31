@@ -405,11 +405,13 @@ fn click(response: &egui::Response, id: i64, tap: &mut Option<Tap>) {
 }
 
 /// "25 × = ₹87.50" under the search box.
-pub fn preview(service: &Service, qty: Option<u32>) -> String {
+pub fn preview(service: &Service, qty: Option<u32>, sale: &Sale, services: &[Service]) -> String {
     let rule = service.charged();
     let qty = qty.unwrap_or_else(|| rule.step());
     let (card, option) = service.parts();
     let unit = if service.unit == "minute" { " min" } else { "" };
-    let total = rupees(rule.total(qty));
+    // At the rate the whole job will have once this is added.
+    let pages = quick::pool(service).map_or(qty, |colour| sale.pages(colour, services) + qty);
+    let total = rupees(rule.total_at(qty, pages));
     format!("{card} {option} × {qty}{unit} = {total}")
 }

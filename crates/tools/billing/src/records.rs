@@ -309,6 +309,7 @@ mod tests {
             rule: crate::rule::Rule::Flat(1000),
             qty: 2,
             custom: Some(1500),
+            pages: 0,
             cost: 300,
             application: None,
         }];

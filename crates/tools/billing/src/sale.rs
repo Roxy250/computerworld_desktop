@@ -1,6 +1,8 @@
 //! The bill being made, before it is saved.
 
+use crate::quick;
 use crate::rule::Rule;
+use crate::store::Service;
 
 pub const MAX_QTY: u32 = 9999;
 
@@ -11,6 +13,8 @@ pub struct Line {
     pub qty: u32,
     /// Amount typed at the counter in place of the price list's.
     pub custom: Option<i64>,
+    /// Pages in the whole job that pick this line's slab; 0 for its own quantity.
+    pub pages: u32,
     /// Government fee per piece, kept out of the shop's earning.
     pub cost: i64,
     /// The application whose fee this is; marked paid with the sale.
@@ -19,7 +23,8 @@ pub struct Line {
 
 impl Line {
     pub fn total(&self) -> i64 {
-        self.custom.unwrap_or_else(|| self.rule.total(self.qty))
+        self.custom
+            .unwrap_or_else(|| self.rule.total_at(self.qty, self.pages.max(self.qty)))
     }
 
     /// Rate per piece (or per minute) as recorded.
@@ -64,6 +69,7 @@ impl Sale {
                 rule: rule.clone(),
                 qty: rule.step(),
                 custom: None,
+                pages: 0,
                 cost,
                 application: None,
             }),
@@ -94,6 +100,7 @@ impl Sale {
             rule: Rule::Flat(price),
             qty: 1,
             custom: None,
+            pages: 0,
             cost: 0,
             application: Some(application),
         });
@@ -174,6 +181,32 @@ impl Sale {
         }
     }
 
+    /// Pages on the bill that count towards one of the two slabs.
+    pub fn pages(&self, colour: bool, services: &[Service]) -> u32 {
+        self.lines
+            .iter()
+            .filter(|l| {
+                services
+                    .iter()
+                    .any(|s| s.name == l.name && quick::pool(s) == Some(colour))
+            })
+            .map(|l| l.qty)
+            .sum()
+    }
+
+    /// Xerox and black and white printing pick their slab from all their pages
+    /// together, and colour from all colour pages.
+    pub fn reprice(&mut self, services: &[Service]) {
+        let both = [self.pages(false, services), self.pages(true, services)];
+        for line in &mut self.lines {
+            let pool = services
+                .iter()
+                .find(|s| s.name == line.name)
+                .and_then(quick::pool);
+            line.pages = pool.map_or(0, |colour| both[usize::from(colour)]);
+        }
+    }
+
     /// What the customer pays. A typed total is dropped once the items change.
     pub fn due(&self) -> i64 {
         match self.agreed {
@@ -198,6 +231,7 @@ impl Sale {
                 rule: Rule::Flat(difference),
                 qty: 1,
                 custom: Some(difference),
+                pages: 0,
                 cost: 0,
                 application: None,
             });
@@ -245,5 +279,30 @@ mod tests {
         assert_eq!((sale.due(), lines.len(), lines[1].total()), (800, 2, -200));
         sale.add("Scan", &Rule::Flat(1000), 0);
         assert_eq!((sale.due(), sale.recorded().len()), (2000, 1));
+    }
+
+    #[test]
+    fn all_pages_pick_the_slab_and_colour_counts_alone() {
+        let page = |name: &str, price: &str| Service {
+            name: name.to_owned(),
+            rule: Rule::parse(price).unwrap(),
+            unit: "page".to_owned(),
+            ..Service::default()
+        };
+        let services = [
+            page("Xerox: A4", "1=3, 51=2"),
+            page("Print: A4 B/W", "1=5, 51=3"),
+            page("Print: A4 colour", "1=20, 21=12, 51=10"),
+        ];
+        let mut sale = Sale::default();
+        for (service, qty) in services.iter().zip([30, 22, 22]) {
+            sale.add_many(&service.name, &service.rule, 0, qty);
+        }
+        sale.reprice(&services);
+        // 52 black and white pages at the 51 rate; 22 colour pages on their own.
+        assert_eq!(sale.total(), 30 * 200 + 22 * 300 + 22 * 1200);
+        sale.remove(1);
+        sale.reprice(&services);
+        assert_eq!(sale.total(), 30 * 300 + 22 * 1200);
     }
 }
