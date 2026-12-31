@@ -31,14 +31,22 @@ fn paint_qr(ui: &mut Ui, code: &QrCode) {
     ui.painter().rect_filled(rect, 0.0, Color32::WHITE);
     let width = code.width();
     let cell = QR_SIZE / (width + 8) as f32;
+    // Neighbouring squares share edges on whole screen pixels, in one mesh, so no
+    // light lines can show between them at any size.
+    let pixels = ui.ctx().pixels_per_point();
+    let edge = |start: f32, step: usize| ((start + cell * step as f32) * pixels).round() / pixels;
+    let mut mesh = egui::Mesh::default();
     for (index, colour) in code.to_colors().into_iter().enumerate() {
         if colour == Color::Dark {
-            let x = rect.left() + cell * (index % width + 4) as f32;
-            let y = rect.top() + cell * (index / width + 4) as f32;
-            let square = egui::Rect::from_min_size(pos2(x, y), vec2(cell, cell));
-            ui.painter().rect_filled(square, 0.0, Color32::BLACK);
+            let (column, row) = (index % width + 4, index / width + 4);
+            let square = egui::Rect::from_min_max(
+                pos2(edge(rect.left(), column), edge(rect.top(), row)),
+                pos2(edge(rect.left(), column + 1), edge(rect.top(), row + 1)),
+            );
+            mesh.add_colored_rect(square, Color32::BLACK);
         }
     }
+    ui.painter().add(mesh);
 }
 
 impl Billing {

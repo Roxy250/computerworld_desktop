@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Billing: no more light lines across the UPI QR.
 - Previews: full window height on the right, framed like a photo; more pages with the corner arrows or the
   arrow keys while the mouse is over the preview.
 - Billing: a duplex line reads "a duplex page".

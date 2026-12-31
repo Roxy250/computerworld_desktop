@@ -103,18 +103,21 @@ people; form photo, signature and thumb each keep their picture until saved.
 file names (done, waiting for the owner's check). UI redesign: proposal sent, waiting for the OK.
 
 **Branch `billing/split-pay-csv-preview` (29-30 Dec), one change at a time:**
-1. Cash + UPI split: built, waiting for the owner's approval. `split.rs` picks the UPI choices; database
+1. Cash + UPI split: built, approved and merged 31 Dec. `split.rs` picks the UPI choices; database
    step 5 adds `sales.upi` (empty on earlier sales). Check on the PC: a small real payment and a receipt.
-2. Price list CSV export and import (`csv.rs`, `import.rs`): built, waiting for the owner's approval.
+2. Price list CSV export and import (`csv.rs`, `import.rs`): built, approved and merged 31 Dec.
    Owner only; match by category + name, so a renamed service is added as new. Check on the PC: the file
    dialogs, and saving from Excel as "CSV UTF-8".
 3. Full-window framed previews (`cw-ui/preview.rs`) on all tool screens, with page arrows: built,
-   waiting for the owner's approval. Print window preview unchanged.
+   approved and merged 31 Dec. Print window preview unchanged.
+
+Next (not started): billing redesign without popups, equal-size cards, price list with IDs and
+no built-in services. Owner and Claude are still agreeing the design.
 
 Owner, 31 Dec: duplex stays priced per duplex page and slabs count physical pages (no price change).
 
 **UI redesign (merged into main 29 Dec):** side menu, shared styling and the Billing page are built
-and waiting for the owner's approval of the screenshot; other screens follow one at a time. Cards are
+and approved and merged 31 Dec of the screenshot; other screens follow one at a time. Cards are
 grouped from service names (`groups.rs`): "Name: choice" shares a card. Still needed from the owner:
 prices for B/W FS and A3 printing and for two-sided FS and A3 colour (greyed out until priced).
 Added 29 Dec on the same branch: rate per page, changeable total, UPI QR, card animation. To test on
