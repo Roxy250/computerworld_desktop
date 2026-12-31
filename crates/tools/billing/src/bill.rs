@@ -8,8 +8,8 @@ use cw_ui::{tokens, widgets};
 use egui::{Align, DragValue, Key, Layout, TextEdit, Ui};
 
 use crate::Billing;
-use crate::groups;
 use crate::money::{self, rupees};
+use crate::quick;
 use crate::receipt;
 use crate::rule::Rule;
 use crate::sale::Sale;
@@ -50,6 +50,7 @@ impl Billing {
         ui.add_space(tokens::SPACE);
         self.show_error(ui);
         self.total_line(ui);
+        self.round_off(ui);
         self.change_line(ui, pay);
         if !self.sale.lines.is_empty() {
             self.returned = None;
@@ -110,6 +111,18 @@ impl Billing {
         }
     }
 
+    /// Takes a large total down to the last ₹5.
+    fn round_off(&mut self, ui: &mut Ui) {
+        let due = self.sale.due();
+        let round = due - due % 500;
+        if due >= 10_000
+            && round != due
+            && ui.link(format!("Round off to {}", rupees(round))).clicked()
+        {
+            self.sale.set_due(round);
+        }
+    }
+
     /// Type what the customer gave to see what to return.
     fn change_line(&mut self, ui: &mut Ui, pay: &mut Option<Method>) {
         ui.horizontal(|ui| {
@@ -138,13 +151,31 @@ impl Billing {
     /// One row per item: name, quantity, amount, remove.
     fn lines(&mut self, ui: &mut Ui) {
         let (mut change, mut set, mut amount, mut remove) = (None, None, None, None);
+        let mut swap = None;
         for (index, line) in self.sale.lines.iter().enumerate() {
             ui.add(egui::Label::new(&line.name).truncate());
-            if let Some(paper) = groups::paper(&line.name) {
+            let service = self.services.iter().find(|s| s.name == line.name);
+            if let Some(unit) = service.map(|s| s.unit.as_str())
+                && !unit.is_empty()
+                && unit != "minute"
+            {
                 let pieces = i64::from(line.qty.max(1));
                 let each = (line.total() + pieces / 2) / pieces;
-                let rate = groups::rate_text(each, paper.duplex);
-                ui.weak(format!("{} × {rate}", line.qty));
+                ui.weak(format!("{} × {} a {unit}", line.qty, rupees(each)));
+            }
+            let choices = quick::variants(&line.name, &self.services);
+            if !choices.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    for choice in choices {
+                        let button = egui::Button::new(choice.text).selected(choice.selected);
+                        let can = choice.service.is_some();
+                        if ui.add_enabled(can, button).clicked()
+                            && let Some(service) = choice.service
+                        {
+                            swap = Some((index, service.clone()));
+                        }
+                    }
+                });
             }
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -179,6 +210,10 @@ impl Billing {
         }
         if let Some((index, by)) = change {
             self.sale.change(index, by);
+        }
+        if let Some((index, service)) = swap {
+            self.sale
+                .swap(index, &service.name, &service.charged(), service.cost);
         }
         if let Some((index, qty)) = set {
             self.sale.set_qty(index, qty);

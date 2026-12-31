@@ -217,6 +217,20 @@ impl Store {
         rows.collect::<rusqlite::Result<_>>().map_err(fail)
     }
 
+    /// Names sold last, newest first.
+    pub fn recent(&self) -> Result<Vec<String>> {
+        let mut query = self
+            .db
+            .prepare(
+                "SELECT l.name FROM sales s JOIN sale_lines l ON l.sale_id = s.id
+                 WHERE s.cancelled_at IS NULL AND l.name NOT IN ('Discount', 'Extra')
+                 GROUP BY l.name ORDER BY MAX(s.id) DESC LIMIT 18",
+            )
+            .map_err(fail)?;
+        let rows = query.query_map([], |r| r.get(0)).map_err(fail)?;
+        rows.collect::<rusqlite::Result<_>>().map_err(fail)
+    }
+
     /// Adds a service (`id` 0) or changes one. Old sales keep their own name and price.
     pub fn save_service(&self, service: &Service) -> Result<()> {
         let name = service.name.trim();

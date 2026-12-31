@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased
+- Billing page: equal cards with no popups; up to three price buttons, "›" for more; Home shows most used
+  and recent; search by name or price; "25x2" shortcuts; size and duplex buttons on bill lines; round off.
+  Right-click takes one away. Settings: type the quantity first (on by default).
 - Price list: an editable table; every service has an ID, card, option, priority, shortcut and unit.
   CSV import replaces by ID and lists what it leaves alone; a sample CSV can be downloaded. The app
   brings no services, and earlier ones are cleared once (database step 6, backup first). The bill

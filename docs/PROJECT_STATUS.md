@@ -111,11 +111,9 @@ file names (done, waiting for the owner's check). UI redesign: proposal sent, wa
 3. Full-window framed previews (`cw-ui/preview.rs`) on all tool screens, with page arrows: built,
    approved and merged 31 Dec. Print window preview unchanged.
 
-Branch `billing/price-list-ids`: step 1 (price list, IDs, CSV) built, awaiting approval. Next:
-step 2 billing screen (100 px cards, no popups, up to 3 price buttons then ">", search by name or
-price, `25x2` shortcuts, round off, most used and recent), step 3 clock and two PC timers.
-Later: stock. Original design note: billing redesign without popups, equal-size cards, price list with IDs and
-no built-in services. Owner and Claude are still agreeing the design.
+Branches, both awaiting approval, not merged: `billing/price-list-ids` (step 1: price list, IDs, CSV)
+and `billing/screen` on top of it (step 2: card billing screen, shortcuts, round off).
+Next: step 3 clock and two PC timers. Later: stock.
 
 Owner, 31 Dec: duplex stays priced per duplex page and slabs count physical pages (no price change).
 

@@ -139,17 +139,6 @@ impl Rule {
             _ => 1,
         }
     }
-
-    /// Short price for a button.
-    pub fn label(&self) -> String {
-        let p = money::rupees(self.headline());
-        match self {
-            Self::Flat(_) => p,
-            Self::Quantity(_) => format!("{p}, less for more"),
-            Self::Extra { each, .. } => format!("{p}, extra {}", money::rupees(*each)),
-            Self::Minutes(_) | Self::Hourly(..) => format!("from {p}, by minutes"),
-        }
-    }
 }
 
 #[cfg(test)]

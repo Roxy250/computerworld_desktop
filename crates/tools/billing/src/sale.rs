@@ -149,6 +149,31 @@ impl Sale {
         }
     }
 
+    /// Changes a line to another choice of the same service, keeping the quantity.
+    pub fn swap(&mut self, index: usize, name: &str, rule: &Rule, cost: i64) {
+        if let Some(line) = self.lines.get_mut(index) {
+            name.clone_into(&mut line.name);
+            line.rule = rule.clone();
+            line.cost = cost;
+            line.set_qty(line.qty);
+            self.active = index;
+            self.typing = false;
+        }
+    }
+
+    /// Takes one away from the newest line of this item; the last one removes it.
+    pub fn take(&mut self, name: &str) {
+        let Some(index) = self.lines.iter().rposition(|l| l.name == name) else {
+            return;
+        };
+        let line = &self.lines[index];
+        if line.qty <= line.rule.step() {
+            self.remove(index);
+        } else {
+            self.change(index, -1);
+        }
+    }
+
     /// What the customer pays. A typed total is dropped once the items change.
     pub fn due(&self) -> i64 {
         match self.agreed {

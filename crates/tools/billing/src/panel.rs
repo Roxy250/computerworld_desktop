@@ -1,14 +1,13 @@
 //! The Billing page: search, categories and service cards on the left, the bill on
 //! the right. Searching or using the arrows shows a plain list instead.
 
-use egui::{Align, Event, Id, Key, Layout, Modifiers, TextEdit, Ui};
+use egui::{Event, Id, Key, Modifiers, TextEdit, Ui};
 
 use crate::Billing;
-use crate::groups::{self, Kind};
+use crate::cards::{self, Cards, Tap, View};
 use crate::money;
-use crate::store::Method;
-
-const MOST_USED_CARDS: usize = 15;
+use crate::quick::{self, Typed};
+use crate::store::{Method, Service};
 
 fn search_id() -> Id {
     Id::unique("bill_search")
@@ -58,7 +57,8 @@ impl Billing {
         self.show_printing(ui.ctx());
     }
 
-    /// With no box in use: digits set the quantity, + and - change it, letters search.
+    /// With no box in use: typing goes to the search box, + and - change the last
+    /// line. With quantity-first off, digits change that line too.
     fn keys(&mut self, ui: &mut Ui) {
         if ui.memory(|m| m.focused()).is_some() {
             return;
@@ -73,8 +73,10 @@ impl Billing {
                 })
                 .collect()
         });
-        if typed.chars().any(char::is_alphabetic) {
-            // The search box takes this frame's letters.
+        let searching = typed.chars().any(char::is_alphabetic)
+            || self.quantity_first && typed.chars().any(|c| c.is_ascii_digit());
+        if searching {
+            // The search box takes this frame's text.
             ui.memory_mut(|m| m.request_focus(search_id()));
             return;
         }
@@ -101,8 +103,8 @@ impl Billing {
         }
         let mut chosen = None;
         ui.horizontal_wrapped(|ui| {
-            let all = std::iter::once(("", "Most used"));
-            for (key, text) in all.chain(names.iter().map(|n| (*n, *n))) {
+            let home = std::iter::once(("", "Home"));
+            for (key, text) in home.chain(names.iter().map(|n| (*n, *n))) {
                 let button = egui::Button::new(text).selected(self.category == key);
                 if ui.add(button).clicked() {
                     chosen = Some(key.to_owned());
@@ -113,33 +115,44 @@ impl Billing {
             self.category = category;
             self.search.clear();
             self.picked = 0;
-            self.picking = false;
             self.cards.close();
         }
     }
 
-    /// The search box and the matching services, one per row.
+    /// Puts a service on the bill; `qty` is pieces, or minutes for timed ones.
+    fn add(&mut self, service: &Service, qty: Option<u32>) {
+        let rule = service.charged();
+        match qty {
+            Some(qty) => self.sale.add_many(&service.name, &rule, service.cost, qty),
+            None => self.sale.add(&service.name, &rule, service.cost),
+        }
+    }
+
+    /// The search box and the cards.
     fn picker(&mut self, ui: &mut Ui, pay: &mut Option<Method>) {
         let focus = ui.memory(|m| m.focused());
         let idle = focus.is_none();
+        let columns = Cards::columns(ui.available_width());
         let (mut enter, mut moved) = (false, false);
         if idle || focus == Some(search_id()) {
             ui.input_mut(|input| {
                 if input.consume_key(Modifiers::NONE, Key::ArrowDown) {
-                    self.picked += 1;
+                    self.picked += columns;
                     moved = true;
                 }
                 if input.consume_key(Modifiers::NONE, Key::ArrowUp) {
-                    self.picked = self.picked.saturating_sub(1);
+                    self.picked = self.picked.saturating_sub(columns);
+                    moved = true;
+                }
+                if input.consume_key(Modifiers::NONE, Key::Tab) && !self.search.is_empty() {
+                    self.picked += 1;
                     moved = true;
                 }
                 if input.consume_key(Modifiers::NONE, Key::Escape) {
                     self.search.clear();
-                    self.picking = false;
                     self.picked = 0;
                 }
             });
-            self.picking |= moved;
         }
         if idle && !self.typing_at_start {
             ui.input_mut(|input| {
@@ -161,104 +174,89 @@ impl Billing {
         let search = ui.add(
             TextEdit::singleline(&mut self.search)
                 .id(search_id())
-                .hint_text("Search services")
+                .hint_text("Name, price, or quantity and shortcut (25x)")
                 .margin(egui::Margin::same(cw_ui::tokens::SPACE as i8))
                 .desired_width(f32::INFINITY),
         );
         if search.changed() {
             self.picked = 0;
+            self.cards.close();
         }
         let entered = search.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-        self.categories(ui);
-        ui.add_space(cw_ui::tokens::SPACE);
 
-        let words: Vec<String> = self
-            .search
-            .to_lowercase()
-            .split_whitespace()
-            .map(str::to_owned)
-            .collect();
-        let shown = self.services.iter().filter(|s| s.shown);
-        let found: Vec<_> = if !words.is_empty() {
-            shown
+        // A copy, so the bill can change while the cards are drawn.
+        let services = self.services.clone();
+        let typed = quick::typed(&self.search, &services);
+        let shown = services.iter().filter(|s| s.shown);
+        let found: Vec<&Service> = match &typed {
+            Typed::Words(words) => shown
                 .filter(|s| {
                     let text = format!("{} {}", s.name, s.category).to_lowercase();
                     words.iter().all(|w| text.contains(w.as_str()))
                 })
-                .collect()
-        } else if !self.category.is_empty() {
-            shown.filter(|s| s.category == self.category).collect()
-        } else {
-            // Sold most first, then the top of the list until the screen is useful.
-            let mut all: Vec<_> = shown.collect();
-            all.sort_by_key(|s| {
-                let rank = self.most_used.iter().position(|n| n == &s.name);
-                rank.unwrap_or(usize::MAX)
-            });
-            all
+                .collect(),
+            Typed::Price(paise) => shown.filter(|s| quick::costs(s, *paise)).collect(),
+            Typed::Nothing | Typed::Add(..) => Vec::new(),
         };
         self.picked = self.picked.min(found.len().saturating_sub(1));
-        let marking = self.picking || !words.is_empty();
+        if let Typed::Add(service, qty) = &typed {
+            let text = cards::preview(service, *qty);
+            ui.strong(format!("Enter adds {text}"));
+        }
 
-        // Enter adds the marked row; with nothing marked it takes the cash.
+        // Enter adds what the box says; with an empty box it takes the cash.
         let mut add = None;
-        if marking && (entered || enter) {
-            add = found.get(self.picked).copied();
-        } else if enter && !self.sale.lines.is_empty() {
-            *pay = Some(Method::Cash);
-        }
-        if !marking {
-            let mut cards = groups::group(&found);
-            if self.category.is_empty() {
-                // Xerox, Print and Internet lead, then what sells most.
-                cards.sort_by_key(|g| match g.kind {
-                    Kind::Xerox => 0,
-                    Kind::Print => 1,
-                    Kind::Internet => 2,
-                    _ => 3,
-                });
-                cards.truncate(MOST_USED_CARDS);
-            }
-            if let Some((service, qty)) = self.cards.show(ui, &cards) {
-                match qty {
-                    Some(qty) => {
-                        self.sale
-                            .add_many(&service.name, &service.charged(), service.cost, qty)
-                    }
-                    None => self
-                        .sale
-                        .add(&service.name, &service.charged(), service.cost),
+        if entered || enter {
+            match &typed {
+                Typed::Add(service, qty) => add = Some((*service, *qty)),
+                Typed::Words(_) => add = found.get(self.picked).map(|s| (*s, None)),
+                Typed::Price(paise) => {
+                    let marked = found.get(self.picked);
+                    add = marked.map(|s| (*s, quick::minutes_for(s, *paise)));
                 }
+                Typed::Nothing if enter && !self.sale.lines.is_empty() => {
+                    *pay = Some(Method::Cash);
+                }
+                Typed::Nothing => {}
             }
-            return;
         }
-        egui::ScrollArea::vertical()
-            .id_salt("service_list")
-            .show(ui, |ui| {
-                ui.with_layout(Layout::top_down_justified(Align::LEFT), |ui| {
-                    for (index, service) in found.iter().enumerate() {
-                        let marked = marking && index == self.picked;
-                        let button = egui::Button::new(&service.name)
-                            .right_text(service.charged().label())
-                            .selected(marked)
-                            .truncate()
-                            .min_size(egui::vec2(0.0, cw_ui::tokens::BUTTON_HEIGHT));
-                        let response = ui.add(button);
-                        if marked && moved {
-                            response.scroll_to_me(None);
-                        }
-                        if response.clicked() {
-                            add = Some(service);
-                            response.surrender_focus();
-                        }
-                    }
-                });
-            });
-        if let Some(service) = add {
-            self.sale
-                .add(&service.name, &service.charged(), service.cost);
+
+        self.categories(ui);
+        ui.add_space(cw_ui::tokens::SPACE);
+        let view = match &typed {
+            Typed::Words(_) | Typed::Price(_) => View::Found {
+                services: found.clone(),
+                marked: self.picked,
+                scroll: moved,
+                price: match typed {
+                    Typed::Price(paise) => Some(paise),
+                    _ => None,
+                },
+            },
+            _ if self.category.is_empty() => View::Home {
+                most_used: &self.most_used,
+                recent: &self.recent,
+            },
+            _ => View::Category(&self.category),
+        };
+        if let Some(Tap { id, remove }) = self.cards.show(ui, &services, &self.sale, view)
+            && let Some(service) = services.iter().find(|s| s.id == id)
+        {
+            if remove {
+                self.sale.take(&service.name);
+            } else {
+                // "25x" then a tap on another card gives that one the 25.
+                let qty = match &typed {
+                    Typed::Add(_, qty) => *qty,
+                    Typed::Price(paise) => quick::minutes_for(service, *paise),
+                    _ => None,
+                };
+                add = Some((service, qty));
+            }
+        }
+        if let Some((service, qty)) = add {
+            self.add(service, qty);
             self.search.clear();
-            self.picking = false;
             self.picked = 0;
         }
     }

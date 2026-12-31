@@ -5,12 +5,12 @@ mod bill;
 mod cards;
 mod csv;
 mod customers;
-mod groups;
 mod import;
 mod lock;
 mod money;
 mod panel;
 mod prices;
+mod quick;
 mod receipt;
 mod records;
 mod rule;
@@ -36,12 +36,15 @@ pub struct Billing {
     sale: sale::Sale,
     last: Option<Saved>,
     most_used: Vec<String>,
-    /// Category shown on the bill page; empty is "Most used".
+    recent: Vec<String>,
+    /// Typed numbers go to the search box (quantity, then shortcut) instead of the
+    /// last bill line.
+    quantity_first: bool,
+    /// Category shown on the bill page; empty is "Home".
     category: String,
     search: String,
-    /// The row of the service list that Enter adds, once arrows or a search mark it.
+    /// The search result that Enter adds.
     picked: usize,
-    picking: bool,
     cash_given: String,
     held: Vec<sale::Sale>,
     shop: receipt::Shop,
@@ -98,10 +101,11 @@ impl Billing {
             sale: sale::Sale::default(),
             last: None,
             most_used: Vec::new(),
+            recent: Vec::new(),
+            quantity_first: true,
             category: String::new(),
             search: String::new(),
             picked: 0,
-            picking: false,
             cash_given: String::new(),
             held: Vec::new(),
             shop: receipt::Shop::default(),
@@ -159,6 +163,7 @@ impl Billing {
                 store.services()?,
                 store.last_sale()?,
                 store.most_used()?,
+                store.recent()?,
                 store.removed_services()?,
                 store.get("backup_folder")?.unwrap_or_default(),
                 store.get("owner_pin")?.unwrap_or_default(),
@@ -178,6 +183,7 @@ impl Billing {
             phone: text("shop_phone"),
         };
         self.upi_id = text("upi_id");
+        self.quantity_first = text("quantity_first") != "no";
         self.per_page = if text("receipt_per_page") == "4" {
             4
         } else {
@@ -185,7 +191,18 @@ impl Billing {
         };
         self.receipt_used = text("receipt_used").parse().unwrap_or(0) % self.per_page;
         match read() {
-            Ok((services, last, most_used, removed, folder, pin, customers, applications, day)) => {
+            Ok((
+                services,
+                last,
+                most_used,
+                recent,
+                removed,
+                folder,
+                pin,
+                customers,
+                applications,
+                day,
+            )) => {
                 self.lock.stored = pin;
                 self.customers = customers;
                 self.applications = applications;
@@ -194,6 +211,7 @@ impl Billing {
                 self.services = services;
                 self.last = last;
                 self.most_used = most_used;
+                self.recent = recent;
                 self.removed = removed;
                 self.backup_folder = folder.into();
             }
@@ -259,6 +277,7 @@ impl Billing {
         self.pin_setting(ui);
         self.receipt_setting(ui);
         self.upi_setting(ui);
+        self.counter_setting(ui);
         let mut chosen = None;
         ui.horizontal(|ui| {
             ui.label("Folder for daily copies (for example in Google Drive)");
@@ -287,6 +306,20 @@ impl Billing {
             ui.label(self.backup_folder.to_string_lossy());
         }
         self.show_error(ui);
+    }
+
+    /// How typed numbers work on the Billing page.
+    fn counter_setting(&mut self, ui: &mut egui::Ui) {
+        let text = "Type the quantity first (25x adds 25 Xerox)";
+        if !ui.checkbox(&mut self.quantity_first, text).changed() {
+            return;
+        }
+        let Some(store) = &self.store else { return };
+        let value = if self.quantity_first { "yes" } else { "no" };
+        match store.set("quantity_first", value) {
+            Ok(()) => self.error = None,
+            Err(e) => self.report(&e),
+        }
     }
 
     /// Heading and size of printed receipts.
