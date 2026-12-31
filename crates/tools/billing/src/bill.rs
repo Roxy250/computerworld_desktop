@@ -310,12 +310,12 @@ impl Billing {
             if ui.button("Print receipt").clicked() {
                 self.open_receipt(id);
             }
-            let mut position = self.receipt_used % self.per_page + 1;
+            let mut position = self.receipt_used % self.per_sheet() + 1;
             let field = DragValue::new(&mut position)
                 .speed(0.0)
-                .range(1..=self.per_page)
+                .range(1..=self.per_sheet())
                 .prefix("slot ")
-                .suffix(format!("/{}", self.per_page));
+                .suffix(format!("/{}", self.per_sheet()));
             let hint = "Where the next receipt prints on the A4 sheet";
             if ui.add(field).on_hover_text(hint).changed() {
                 self.set_receipt_used(position - 1);
@@ -335,8 +335,8 @@ impl Billing {
 
     fn set_receipt_used(&mut self, used: usize) {
         let Some(store) = &self.store else { return };
-        match store.set("receipt_used", &(used % self.per_page).to_string()) {
-            Ok(()) => self.receipt_used = used % self.per_page,
+        match store.set("receipt_used", &(used % self.per_sheet()).to_string()) {
+            Ok(()) => self.receipt_used = used % self.per_sheet(),
             Err(e) => self.report(&e),
         }
     }
@@ -347,9 +347,15 @@ impl Billing {
             return;
         }
         let Some(store) = &self.store else { return };
-        let built = store
-            .receipt(id)
-            .and_then(|sale| receipt::pdf(&self.shop, &sale, self.per_page, self.receipt_used));
+        let built = store.receipt(id).and_then(|sale| {
+            receipt::pdf(
+                &self.shop,
+                &sale,
+                self.per_page,
+                self.receipt_used,
+                self.strips,
+            )
+        });
         match built {
             Ok((data, slots)) => {
                 self.printing.slots = slots;

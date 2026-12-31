@@ -27,6 +27,12 @@ enum Item {
         area: Area,
         rgb: [u8; 3],
     },
+    TextUp {
+        font: Font,
+        text: String,
+        at: (f32, f32),
+        size: f32,
+    },
     Card {
         source: Source,
         crop: Area,
@@ -210,6 +216,16 @@ impl Sheet {
         self.text_rgb(font, text, at, size, [0; 3]);
     }
 
+    /// Black text turned to read from bottom to top; `at` is where its baseline starts.
+    pub fn text_up(&mut self, font: &Font, text: &str, at: (f32, f32), size: f32) {
+        self.push(Item::TextUp {
+            font: font.clone(),
+            text: text.to_owned(),
+            at,
+            size,
+        });
+    }
+
     /// A solid rectangle.
     pub fn fill_rect(&mut self, area: Area, rgb: [u8; 3]) {
         self.push(Item::Fill { area, rgb });
@@ -296,6 +312,26 @@ fn draw(surface: &mut Surface<'_>, item: &Item, page_width: f32) -> Result<()> {
                 false,
                 TextDirection::Auto,
             );
+        }
+        Item::TextUp {
+            font,
+            text,
+            at,
+            size,
+        } => {
+            surface.set_stroke(None);
+            surface.set_fill(Some(solid([0; 3])));
+            // A quarter turn about the start of the baseline.
+            surface.push_transform(&Transform::from_row(0.0, -1.0, 1.0, 0.0, at.0, at.1));
+            surface.draw_text(
+                Point::from_xy(0.0, 0.0),
+                font.0.clone(),
+                *size,
+                text,
+                false,
+                TextDirection::Auto,
+            );
+            surface.pop();
         }
         Item::Fill { area, rgb } => {
             surface.set_stroke(None);

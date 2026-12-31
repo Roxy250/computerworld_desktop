@@ -99,23 +99,46 @@ fn slots(shop: &Shop, receipt: &Receipt, per_page: usize) -> Vec<Vec<String>> {
 
 /// The PDF, and how many slots it used. `position` is the first free slot of the
 /// sheet in the printer, counted from 0.
+///
+/// Blocks: `per_page` small bills, two to a row, each receipt with a blank bill to
+/// write by hand beside it. Strips: six sideways bills running across the sheet.
 pub fn pdf(
     shop: &Shop,
     receipt: &Receipt,
     per_page: usize,
     position: usize,
+    strips: bool,
 ) -> Result<(Vec<u8>, usize)> {
     let font = egui::FontDefinitions::default()
         .font_data
         .get("Hack")
         .and_then(|data| Font::new((*data.font).as_ref().to_vec()))
         .ok_or_else(|| AppError::InvalidInput("The receipt font is missing.".to_owned()))?;
-    let (width, height) = (PAGE.0 / 2.0, PAGE.1 / (per_page / 2) as f32);
-    let slots = slots(shop, receipt, per_page);
     let mut sheet = Sheet::new(PAGE.0, PAGE.1);
     sheet.new_page();
-    for (index, lines) in slots.iter().enumerate() {
-        let place = position % per_page + index;
+    let used = if strips {
+        draw_strips(&mut sheet, &font, shop, receipt, position)
+    } else {
+        draw_blocks(&mut sheet, &font, shop, receipt, per_page, position)
+    };
+    Ok((sheet.finish()?, used))
+}
+
+fn draw_blocks(
+    sheet: &mut Sheet,
+    font: &Font,
+    shop: &Shop,
+    receipt: &Receipt,
+    per_page: usize,
+    position: usize,
+) -> usize {
+    let parts = slots(shop, receipt, per_page);
+    // Whole rows are used, so what is left of the sheet is a full-width piece.
+    let start = position.next_multiple_of(2);
+    let filled = parts.len().next_multiple_of(2);
+    let (width, height) = (PAGE.0 / 2.0, PAGE.1 / (per_page / 2) as f32);
+    for index in 0..filled {
+        let place = start % per_page + index;
         if index > 0 && place.is_multiple_of(per_page) {
             sheet.new_page();
         }
@@ -129,12 +152,128 @@ pub fn pdf(
             height: height - 4.0,
         };
         sheet.stroke_rect(edge, 0.7, 0.4);
+        let Some(lines) = parts.get(index) else {
+            draw_blank(sheet, font, shop, edge);
+            continue;
+        };
         for (n, line) in lines.iter().enumerate() {
             let baseline = top + MARGIN + LINE * (n as f32 + 1.0);
-            sheet.text(&font, line, (left + MARGIN, baseline), SIZE);
+            sheet.text(font, line, (left + MARGIN, baseline), SIZE);
         }
     }
-    Ok((sheet.finish()?, slots.len()))
+    start - position + filled
+}
+
+/// The letterhead with room to write services, amounts, total, date and signature.
+fn draw_blank(sheet: &mut Sheet, font: &Font, shop: &Shop, edge: Area) {
+    let width = width_in_chars();
+    let left = edge.left - 2.0 + MARGIN;
+    let right = edge.left + edge.width + 2.0 - MARGIN;
+    let bottom = edge.top + edge.height + 2.0 - MARGIN;
+    let mut y = edge.top - 2.0 + MARGIN + LINE;
+    for text in [&shop.name, &shop.address, &shop.phone] {
+        if !text.trim().is_empty() {
+            sheet.text(font, &centred(text.trim(), width), (left, y), SIZE);
+            y += LINE;
+        }
+    }
+    y += 6.0;
+    sheet.text(font, "Date:", (left, y), SIZE);
+    sheet.line((left + 32.0, y + 1.0), (left + 130.0, y + 1.0), 0.4, 0.5);
+    y += 2.0 * LINE;
+    sheet.text(font, &row("Service", "Amount", width), (left, y), SIZE);
+    y += 4.0;
+    sheet.line((left, y), (right, y), 0.0, 0.7);
+    // The foot is measured from the bottom; writing lines fill what is between.
+    let total = bottom - 34.0;
+    let column = right - 62.0;
+    let first = y;
+    while y + 20.0 < total - 14.0 {
+        y += 20.0;
+        sheet.line((left, y), (right, y), 0.7, 0.4);
+    }
+    sheet.line((column, first), (column, total + 4.0), 0.7, 0.4);
+    sheet.line((left, total - 12.0), (right, total - 12.0), 0.0, 0.7);
+    sheet.text(font, "TOTAL", (left, total), SIZE);
+    sheet.line((left, total + 4.0), (right, total + 4.0), 0.0, 0.7);
+    sheet.text(font, "Signature:", (left, bottom), SIZE);
+    sheet.line((left + 58.0, bottom + 1.0), (right, bottom + 1.0), 0.4, 0.5);
+}
+
+const STRIPS: usize = 6;
+/// Characters across one strip, and along-the-strip spacing.
+const STRIP_WIDTH: usize = 25;
+const STRIP_SIZE: f32 = 8.0;
+const STRIP_LINE: f32 = 11.0;
+
+/// The lines of a sideways bill, split over as many strips as it needs.
+fn strips(shop: &Shop, receipt: &Receipt) -> Vec<Vec<String>> {
+    let width = STRIP_WIDTH;
+    let fit = ((PAGE.0 - 2.0 * MARGIN) / STRIP_LINE) as usize;
+    let rule = "-".repeat(width);
+    let mut head: Vec<String> = [&shop.name, &shop.address, &shop.phone]
+        .into_iter()
+        .filter(|t| !t.trim().is_empty())
+        .map(|t| centred(t.trim(), width))
+        .collect();
+    head.push(row(&format!("No.{}", receipt.number), &receipt.at, width));
+    head.push(rule.clone());
+
+    let mut body = Vec::new();
+    for (name, qty, amount) in &receipt.items {
+        let name: Vec<char> = name.replace(": ", " ").chars().collect();
+        body.extend(name.chunks(width).take(2).map(|c| c.iter().collect()));
+        // The rate is shown only when it comes out even.
+        let each = amount / i64::from((*qty).max(1));
+        let count = if each * i64::from(*qty) == *amount {
+            format!(" {qty} x {}", rupees(each))
+        } else {
+            format!(" {qty} x")
+        };
+        body.push(row(&count, &rupees(*amount), width));
+    }
+    body.push(rule);
+    body.push(row(
+        &format!("TOTAL ({})", receipt.method),
+        &rupees(receipt.total),
+        width,
+    ));
+    if receipt.upi > 0 && receipt.upi < receipt.total {
+        body.push(row("Cash", &rupees(receipt.total - receipt.upi), width));
+        body.push(row("UPI", &rupees(receipt.upi), width));
+    }
+    body.push(centred("Thank you", width));
+
+    let room = fit.saturating_sub(head.len()).max(1);
+    body.chunks(room)
+        .map(|part| head.iter().chain(part).cloned().collect())
+        .collect()
+}
+
+fn draw_strips(
+    sheet: &mut Sheet,
+    font: &Font,
+    shop: &Shop,
+    receipt: &Receipt,
+    position: usize,
+) -> usize {
+    let parts = strips(shop, receipt);
+    let height = PAGE.1 / STRIPS as f32;
+    let pad = (height - STRIP_WIDTH as f32 * STRIP_SIZE * ADVANCE) / 2.0;
+    for (index, lines) in parts.iter().enumerate() {
+        let place = position % STRIPS + index;
+        if index > 0 && place.is_multiple_of(STRIPS) {
+            sheet.new_page();
+        }
+        // Bottom strip first, so the rest of the sheet still feeds from its top.
+        let bottom = PAGE.1 - height * (place % STRIPS) as f32;
+        sheet.cut_line(bottom - height, 0.6, 0.5, 4.0, 4.0);
+        for (n, line) in lines.iter().enumerate() {
+            let x = MARGIN + STRIP_LINE * (n as f32 + 1.0);
+            sheet.text_up(font, line, (x, bottom - pad), STRIP_SIZE);
+        }
+    }
+    parts.len()
 }
 
 pub fn message(shop: &Shop, receipt: &Receipt) -> String {
@@ -223,11 +362,25 @@ mod tests {
         let long = slots(&shop, &receipt(40), 6);
         assert!(long.len() > 1);
         assert!(long.iter().flatten().all(|l| l.chars().count() <= 49));
-        let (data, used) = pdf(&shop, &receipt(40), 6, 5).unwrap();
-        assert!(data.starts_with(b"%PDF") && used == long.len());
+        let (data, used) = pdf(&shop, &receipt(40), 6, 4, false).unwrap();
+        assert!(data.starts_with(b"%PDF") && used == long.len().next_multiple_of(2));
         assert_eq!(
             (cell(6, 0), cell(6, 5), cell(4, 0)),
             ((0, 2), (1, 0), (0, 1))
+        );
+    }
+
+    #[test]
+    fn a_block_bill_takes_its_whole_row_and_strips_one_each() {
+        let shop = Shop::default();
+        // Position 3 is half way along a row: that half is skipped.
+        assert_eq!(pdf(&shop, &receipt(2), 6, 3, false).unwrap().1, 3);
+        assert_eq!(pdf(&shop, &receipt(2), 6, 2, false).unwrap().1, 2);
+        assert_eq!(pdf(&shop, &receipt(2), 6, 5, true).unwrap().1, 1);
+        assert!(
+            strips(&shop, &receipt(2))[0]
+                .iter()
+                .all(|l| l.chars().count() <= 25)
         );
     }
 

@@ -51,6 +51,8 @@ pub struct Billing {
     /// Receipts on one A4 sheet (4 or 6) and how many of this sheet are used.
     per_page: usize,
     receipt_used: usize,
+    /// Receipts print as sideways strips in place of small blocks.
+    strips: bool,
     whatsapp_phone: String,
     printing: bill::Printing,
     /// Set when something was added to the bill from another page.
@@ -111,6 +113,7 @@ impl Billing {
             shop: receipt::Shop::default(),
             per_page: 6,
             receipt_used: 0,
+            strips: false,
             whatsapp_phone: String::new(),
             printing: bill::Printing::default(),
             show_bill: false,
@@ -189,7 +192,8 @@ impl Billing {
         } else {
             6
         };
-        self.receipt_used = text("receipt_used").parse().unwrap_or(0) % self.per_page;
+        self.strips = text("receipt_format") == "strips";
+        self.receipt_used = text("receipt_used").parse().unwrap_or(0) % self.per_sheet();
         match read() {
             Ok((
                 services,
@@ -322,6 +326,11 @@ impl Billing {
         }
     }
 
+    /// Receipts that fit on the sheet in the current format.
+    fn per_sheet(&self) -> usize {
+        if self.strips { 6 } else { self.per_page }
+    }
+
     /// Heading and size of printed receipts.
     fn receipt_setting(&mut self, ui: &mut egui::Ui) {
         let mut save = false;
@@ -335,16 +344,25 @@ impl Billing {
             let field = egui::TextEdit::singleline(text).hint_text(hint);
             ui.add(field.desired_width(320.0));
         }
+        let mut strips = self.strips;
         ui.horizontal(|ui| {
-            ui.label("Receipts on one A4 sheet");
-            ui.selectable_value(&mut per_page, 4, "4");
-            ui.selectable_value(&mut per_page, 6, "6");
+            ui.label("Receipt format");
+            ui.selectable_value(&mut strips, false, "Blocks, with a blank bill beside");
+            ui.selectable_value(&mut strips, true, "Long sideways strips, 6 a sheet");
+        });
+        ui.horizontal(|ui| {
+            if !strips {
+                ui.label("Blocks on one A4 sheet");
+                ui.selectable_value(&mut per_page, 4, "4");
+                ui.selectable_value(&mut per_page, 6, "6");
+            }
             save = ui.button("Save receipt settings").clicked();
         });
-        let resized = per_page != self.per_page;
+        let resized = per_page != self.per_page || strips != self.strips;
         if resized {
             // The used part of the old layout does not fit the new one.
             self.per_page = per_page;
+            self.strips = strips;
             self.receipt_used = 0;
         }
         if !(save || resized) {
@@ -357,6 +375,10 @@ impl Billing {
             ("shop_phone", self.shop.phone.clone()),
             ("receipt_per_page", self.per_page.to_string()),
             ("receipt_used", self.receipt_used.to_string()),
+            (
+                "receipt_format",
+                if self.strips { "strips" } else { "blocks" }.to_owned(),
+            ),
         ]
         .iter()
         .try_for_each(|(key, value)| store.set(key, value));

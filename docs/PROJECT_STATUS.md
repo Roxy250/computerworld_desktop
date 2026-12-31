@@ -113,7 +113,7 @@ file names (done, waiting for the owner's check). UI redesign: proposal sent, wa
 
 Branches, both awaiting approval, not merged: `billing/price-list-ids` (step 1: price list, IDs, CSV)
 and `billing/screen` on top of it (step 2: card billing screen, shortcuts, round off; Xerox and
-B/W print pages share one slab count, colour has its own, flat prices such as Glossy none).
+B/W print pages share one slab count, colour has its own, flat prices such as Glossy none). Receipts: blocks with a blank bill beside, or sideways strips (Settings).
 Next: step 3 clock and two PC timers. Later: stock.
 
 Owner, 31 Dec: duplex stays priced per duplex page and slabs count physical pages (no price change).
