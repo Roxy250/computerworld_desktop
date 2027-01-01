@@ -104,47 +104,55 @@ pub fn show(
         .frame(frame)
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
-            top(ui, collapsed);
-            let groups = [
-                ("Documents and print", &PRINT[..], palette.section_print),
-                ("Billing", &BILLING[..], palette.accent),
-            ];
-            for (title, pages, colour) in groups {
-                if collapsed {
-                    ui.separator();
-                } else {
-                    ui.add_space(tokens::SPACE);
-                    let title = egui::RichText::new(title).small().color(palette.muted);
-                    ui.label(title);
-                }
-                for &entry in pages {
-                    let icon = icon_of(entry);
-                    let selected = *page == entry;
-                    if item(
-                        ui,
-                        selected,
-                        icon,
-                        entry.title(),
-                        colour,
-                        palette,
-                        collapsed,
-                    ) {
-                        *page = entry;
+            // The foot keeps its place; what is above it scrolls on a short window.
+            egui::Panel::bottom("sidebar_foot")
+                .frame(egui::Frame::NONE)
+                .show_separator_line(false)
+                .show(ui, |ui| {
+                    ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                        let (arrow, hint) = if collapsed {
+                            (">>", "Widen menu")
+                        } else {
+                            ("<<", "Narrow menu")
+                        };
+                        toggle = ui.small_button(arrow).on_hover_text(hint).clicked();
+                        let selected = *page == Page::Settings;
+                        let icon = icon_of(Page::Settings);
+                        let name = Page::Settings.title();
+                        if item(ui, selected, icon, name, palette.muted, palette, collapsed) {
+                            *page = Page::Settings;
+                        }
+                    });
+                });
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                top(ui, collapsed);
+                let groups = [
+                    ("Documents and print", &PRINT[..], palette.section_print),
+                    ("Billing", &BILLING[..], palette.accent),
+                ];
+                for (title, pages, colour) in groups {
+                    if collapsed {
+                        ui.separator();
+                    } else {
+                        ui.add_space(tokens::SPACE);
+                        let title = egui::RichText::new(title).small().color(palette.muted);
+                        ui.label(title);
                     }
-                }
-            }
-            ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-                let (arrow, hint) = if collapsed {
-                    (">>", "Widen menu")
-                } else {
-                    ("<<", "Narrow menu")
-                };
-                toggle = ui.small_button(arrow).on_hover_text(hint).clicked();
-                let selected = *page == Page::Settings;
-                let icon = icon_of(Page::Settings);
-                let name = Page::Settings.title();
-                if item(ui, selected, icon, name, palette.muted, palette, collapsed) {
-                    *page = Page::Settings;
+                    for &entry in pages {
+                        let icon = icon_of(entry);
+                        let selected = *page == entry;
+                        if item(
+                            ui,
+                            selected,
+                            icon,
+                            entry.title(),
+                            colour,
+                            palette,
+                            collapsed,
+                        ) {
+                            *page = entry;
+                        }
+                    }
                 }
             });
         });

@@ -5,7 +5,7 @@ use std::process::Command;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use cw_ui::tokens;
-use egui::{Key, Modifiers, RichText, TextEdit, Ui};
+use egui::{Align, Color32, Frame, Key, Layout, Modifiers, RichText, Stroke, TextEdit, Ui};
 
 use crate::Billing;
 use crate::money::rupees;
@@ -118,9 +118,11 @@ impl Billing {
                 let time = time.split(' ').next().unwrap_or_default().to_owned();
                 ui.vertical_centered(|ui| ui.strong(time));
             } else {
-                ui.vertical_centered(|ui| {
-                    ui.label(RichText::new(time).size(tokens::TEXT_HEADING).strong());
-                    ui.label(RichText::new(date).small().color(palette.muted));
+                boxed(palette.tint, palette.accent).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let time = RichText::new(time).size(tokens::TEXT_HEADING).strong();
+                    ui.label(time.color(palette.accent));
+                    ui.label(RichText::new(date).color(palette.text));
                 });
             }
         }
@@ -143,32 +145,42 @@ impl Billing {
                 });
                 continue;
             }
-            ui.horizontal(|ui| {
-                ui.strong(format!("PC {number}"));
-                ui.label(RichText::new(text).size(tokens::TEXT_TITLE).color(colour));
-                if let (Some(used), Some(service)) = (used, internet(&self.services)) {
-                    let minutes = used_minutes(used).max(service.rule.step());
-                    ui.weak(rupees(service.charged().total(minutes)));
-                }
-            });
-            ui.horizontal(|ui| {
-                if used.is_some() {
-                    if ui.button("Stop and bill").clicked() {
-                        stop = Some(index);
-                    }
-                    return;
-                }
-                let field = ui.add(
-                    TextEdit::singleline(&mut pc.typed)
-                        .hint_text("min")
-                        .desired_width(44.0),
-                );
-                // Enter here must not reach the Billing page, where it takes cash.
-                let entered = field.lost_focus()
-                    && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
-                if ui.button("Start").clicked() || entered {
-                    start = Some(index);
-                }
+            let edge = if pc.over(now) { colour } else { palette.line };
+            boxed(palette.card, edge).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.strong(format!("PC {number}"));
+                    let Some(used) = used else {
+                        let field = ui.add(
+                            TextEdit::singleline(&mut pc.typed)
+                                .hint_text("min")
+                                .desired_width(30.0),
+                        );
+                        // Enter here must not reach the Billing page, where it takes cash.
+                        let entered = field.lost_focus()
+                            && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
+                        if ui.button("Start").clicked() || entered {
+                            start = Some(index);
+                        }
+                        return;
+                    };
+                    ui.label(RichText::new(text).color(colour));
+                    // The charge so far sits on the button while there is room.
+                    let price = internet(&self.services).map(|s| {
+                        let minutes = used_minutes(used).max(s.rule.step());
+                        rupees(s.charged().total(minutes))
+                    });
+                    let label = match price {
+                        Some(price) if used < 3600 => format!("Stop {price}"),
+                        _ => "Stop".to_owned(),
+                    };
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let button = ui.button(label);
+                        if button.on_hover_text("Stop and add to the bill").clicked() {
+                            stop = Some(index);
+                        }
+                    });
+                });
             });
         }
         ui.separator();
@@ -222,6 +234,16 @@ impl Billing {
             self.report(&e);
         }
     }
+}
+
+/// The outline around the clock and around each PC.
+fn boxed(fill: Color32, edge: Color32) -> Frame {
+    Frame::new()
+        .fill(fill)
+        .stroke(Stroke::new(1.0, edge))
+        .corner_radius(tokens::RADIUS)
+        .inner_margin(egui::Margin::same(6))
+        .outer_margin(egui::Margin::symmetric(0, 2))
 }
 
 /// A Windows notification with the alarm sound. The script holds nothing typed.
