@@ -270,6 +270,11 @@ impl eframe::App for App {
         self.billing.closing_backup();
     }
 
+    // Runs even while the window is minimised, so a finished timer is not missed.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.billing.watch_timers(ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let previous = self.settings.clone();
@@ -281,7 +286,9 @@ impl eframe::App for App {
 
         // Side panels first, so they run the full height of the window.
         let collapsed = self.settings.sidebar_collapsed;
-        if sidebar::show(ui, &mut self.page, collapsed) {
+        let billing = &mut self.billing;
+        let clock = |ui: &mut egui::Ui, narrow| billing.clock_panel(ui, narrow);
+        if sidebar::show(ui, &mut self.page, collapsed, clock) {
             self.settings.sidebar_collapsed = !collapsed;
         }
         self.show_header(ui);

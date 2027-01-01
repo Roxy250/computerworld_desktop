@@ -82,7 +82,12 @@ fn item(
 }
 
 /// Returns true when the menu is to be widened or narrowed.
-pub fn show(ui: &mut egui::Ui, page: &mut Page, collapsed: bool) -> bool {
+pub fn show(
+    ui: &mut egui::Ui,
+    page: &mut Page,
+    collapsed: bool,
+    top: impl FnOnce(&mut egui::Ui, bool),
+) -> bool {
     let palette = tokens::palette(ui.visuals().dark_mode);
     let width = if collapsed {
         tokens::SIDEBAR_COLLAPSED_WIDTH
@@ -99,6 +104,7 @@ pub fn show(ui: &mut egui::Ui, page: &mut Page, collapsed: bool) -> bool {
         .frame(frame)
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
+            top(ui, collapsed);
             let groups = [
                 ("Documents and print", &PRINT[..], palette.section_print),
                 ("Billing", &BILLING[..], palette.accent),

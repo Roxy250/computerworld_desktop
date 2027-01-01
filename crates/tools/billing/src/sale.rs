@@ -156,6 +156,20 @@ impl Sale {
         }
     }
 
+    /// A timed PC session, always on a line of its own and never shorter than the
+    /// first price step.
+    pub fn add_session(&mut self, name: &str, rule: &Rule, cost: i64, minutes: u32) {
+        self.push(Line {
+            name: name.to_owned(),
+            rule: rule.clone(),
+            qty: minutes.max(rule.step()),
+            custom: None,
+            pages: 0,
+            cost,
+            application: None,
+        });
+    }
+
     /// Changes a line to another choice of the same service, keeping the quantity.
     pub fn swap(&mut self, index: usize, name: &str, rule: &Rule, cost: i64) {
         if let Some(line) = self.lines.get_mut(index) {

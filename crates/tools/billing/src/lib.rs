@@ -19,6 +19,7 @@ mod schema;
 mod split;
 mod store;
 mod summary;
+mod timers;
 mod upi;
 
 use std::path::{Path, PathBuf};
@@ -53,6 +54,7 @@ pub struct Billing {
     receipt_used: usize,
     /// Receipts print as sideways strips in place of small blocks.
     strips: bool,
+    timers: timers::Timers,
     whatsapp_phone: String,
     printing: bill::Printing,
     /// Set when something was added to the bill from another page.
@@ -114,6 +116,7 @@ impl Billing {
             per_page: 6,
             receipt_used: 0,
             strips: false,
+            timers: timers::Timers::default(),
             whatsapp_phone: String::new(),
             printing: bill::Printing::default(),
             show_bill: false,
@@ -186,6 +189,7 @@ impl Billing {
             phone: text("shop_phone"),
         };
         self.upi_id = text("upi_id");
+        self.timers.load([text("pc1"), text("pc2")]);
         self.quantity_first = text("quantity_first") != "no";
         self.per_page = if text("receipt_per_page") == "4" {
             4

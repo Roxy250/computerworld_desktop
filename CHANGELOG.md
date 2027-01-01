@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Side menu: date and time, and two PC timers (count up, or down from set minutes with sound and a
+  notification). "Stop and bill" adds the internet charge; a part slot costs the next one.
 - Receipts: a second format, long sideways strips (6 a sheet), chosen in Settings. In the block format
   a blank bill (date, service, amount, total, signature) prints beside each receipt.
 - Billing: Xerox and B/W print pages are added together to pick the quantity slab; colour pages are

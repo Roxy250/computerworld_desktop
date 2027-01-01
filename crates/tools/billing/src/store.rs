@@ -217,6 +217,32 @@ impl Store {
         rows.collect::<rusqlite::Result<_>>().map_err(fail)
     }
 
+    /// The local time and date for the side menu, as ("10:05 AM", "Fri 1 Jan 2027").
+    pub fn clock(&self) -> Result<(String, String)> {
+        const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+        const MONTHS: [&str; 12] = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ];
+        let [day, date, month, year, hour, minute] = self
+            .db
+            .query_row(
+                "SELECT strftime('%w %d %m %Y %H %M', 'now', 'localtime')",
+                [],
+                |r| r.get::<_, String>(0),
+            )
+            .map_err(fail)?
+            .split(' ')
+            .map(|n| n.parse().unwrap_or(0))
+            .collect::<Vec<usize>>()
+            .try_into()
+            .unwrap_or_default();
+        let half = if hour < 12 { "AM" } else { "PM" };
+        let time = format!("{}:{minute:02} {half}", (hour + 11) % 12 + 1);
+        let month = MONTHS.get(month.saturating_sub(1)).unwrap_or(&"");
+        let date = format!("{} {date} {month} {year}", DAYS.get(day).unwrap_or(&""));
+        Ok((time, date))
+    }
+
     /// Names sold last, newest first.
     pub fn recent(&self) -> Result<Vec<String>> {
         let mut query = self
