@@ -114,7 +114,8 @@ file names (done, waiting for the owner's check). UI redesign: proposal sent, wa
 Merged into main 31 Dec: the price list with IDs and CSV; the card billing screen with shortcuts and
 round off (Xerox and B/W print pages share one slab count, colour has its own, flat prices such as
 Glossy none); receipts as blocks with a blank bill beside, or sideways strips (Settings).
-Branch `billing/timers` (step 3: clock and two PC timers) awaits approval.
+Merged 1 Jan: clock, two PC timers and shortcut suggestions (owner still to test the alarm on the
+shop PC).
 Next: stock and resume builder (questions first).
 
 Owner, 31 Dec: duplex stays priced per duplex page and slabs count physical pages (no price change).

@@ -136,20 +136,28 @@ impl Billing {
         let focus = ui.memory(|m| m.focused());
         let idle = focus.is_none();
         let columns = Cards::columns(ui.available_width());
-        let (mut enter, mut moved) = (false, false);
+        let (mut enter, mut moved, mut fill) = (false, false, false);
+        let suggesting = !quick::suggest(&self.search, &self.services)
+            .services
+            .is_empty();
+        let step = if suggesting { 1 } else { columns };
         if idle || focus == Some(search_id()) {
             ui.input_mut(|input| {
                 if input.consume_key(Modifiers::NONE, Key::ArrowDown) {
-                    self.picked += columns;
+                    self.picked += step;
                     moved = true;
                 }
                 if input.consume_key(Modifiers::NONE, Key::ArrowUp) {
-                    self.picked = self.picked.saturating_sub(columns);
+                    self.picked = self.picked.saturating_sub(step);
                     moved = true;
                 }
-                if input.consume_key(Modifiers::NONE, Key::Tab) && !self.search.is_empty() {
-                    self.picked += 1;
-                    moved = true;
+                if !self.search.is_empty() && input.consume_key(Modifiers::NONE, Key::Tab) {
+                    if suggesting {
+                        fill = true;
+                    } else {
+                        self.picked += 1;
+                        moved = true;
+                    }
                 }
                 if input.consume_key(Modifiers::NONE, Key::Escape) {
                     self.search.clear();
@@ -174,13 +182,15 @@ impl Billing {
                 input.consume_key(Modifiers::NONE, Key::Enter);
             });
         }
-        let search = ui.add(
-            TextEdit::singleline(&mut self.search)
-                .id(search_id())
-                .hint_text("Name, price, or quantity and shortcut (25x)")
-                .margin(egui::Margin::same(cw_ui::tokens::SPACE as i8))
-                .desired_width(f32::INFINITY),
-        );
+        let mut field = TextEdit::singleline(&mut self.search)
+            .id(search_id())
+            // Tab fills in a shortcut here, so it must not move away.
+            .lock_focus(true)
+            .hint_text("Name, price, or quantity and shortcut (25x)")
+            .margin(egui::Margin::same(cw_ui::tokens::SPACE as i8))
+            .desired_width(f32::INFINITY)
+            .show(ui);
+        let search = field.response.response.clone();
         if search.changed() {
             self.picked = 0;
             self.cards.close();
@@ -201,15 +211,68 @@ impl Billing {
             Typed::Price(paise) => shown.filter(|s| quick::costs(s, *paise)).collect(),
             Typed::Nothing | Typed::Add(..) => Vec::new(),
         };
-        self.picked = self.picked.min(found.len().saturating_sub(1));
-        if let Typed::Add(service, qty) = &typed {
-            let text = cards::preview(service, *qty, &self.sale, &services);
-            ui.strong(format!("Enter adds {text}"));
+        // Shortcuts are offered unless the box is plainly a search by name.
+        let mut suggested = quick::suggest(&self.search, &services);
+        let exact = matches!(typed, Typed::Add(..));
+        if !(suggested.qty.is_some() || exact || found.is_empty()) {
+            suggested.services.clear();
+        }
+        let rows = if suggested.services.is_empty() {
+            found.len()
+        } else {
+            suggested.services.len()
+        };
+        self.picked = self.picked.min(rows.saturating_sub(1));
+
+        let mut add = None;
+        if let Some(service) = suggested.services.get(self.picked) {
+            // The rest of the shortcut in grey after what is typed.
+            let rest = service
+                .shortcut
+                .get(suggested.part.len()..)
+                .unwrap_or_default();
+            if !rest.is_empty() && search.has_focus() {
+                let end = field.galley_pos + egui::vec2(field.galley.size().x, 0.0);
+                ui.painter().text(
+                    end,
+                    egui::Align2::LEFT_TOP,
+                    rest,
+                    egui::TextStyle::Body.resolve(ui.style()),
+                    ui.visuals().weak_text_color(),
+                );
+            }
+            if fill {
+                let number = suggested.qty.map_or_else(String::new, |q| q.to_string());
+                self.search = format!("{number}{}", service.shortcut);
+                let end = egui::text::CCursor::new(self.search.chars().count());
+                let cursor = egui::text::CCursorRange::one(end);
+                field.state.cursor.set_char_range(Some(cursor));
+                field.state.clone().store(ui.ctx(), search_id());
+                self.picked = 0;
+                ui.request_repaint();
+            }
+        }
+        for (index, service) in suggested.services.iter().enumerate() {
+            let text = cards::preview(service, suggested.qty, &self.sale, &services);
+            let enter_here = if index == self.picked {
+                "    Enter"
+            } else {
+                ""
+            };
+            let row = format!("{}    {text}{enter_here}", service.shortcut);
+            let row = egui::Button::new(row)
+                .selected(index == self.picked)
+                .min_size(egui::vec2(ui.available_width(), 0.0));
+            if ui.add(row).clicked() {
+                add = Some((*service, suggested.qty));
+            }
         }
 
         // Enter adds what the box says; with an empty box it takes the cash.
-        let mut add = None;
-        if entered || enter {
+        let highlighted = suggested.services.get(self.picked);
+        if (entered || enter) && highlighted.is_some() {
+            add = highlighted.map(|s| (*s, suggested.qty));
+        } else if entered || enter {
             match &typed {
                 Typed::Add(service, qty) => add = Some((*service, *qty)),
                 Typed::Words(_) => add = found.get(self.picked).map(|s| (*s, None)),
@@ -227,7 +290,7 @@ impl Billing {
         self.categories(ui);
         ui.add_space(cw_ui::tokens::SPACE);
         let view = match &typed {
-            Typed::Words(_) | Typed::Price(_) => View::Found {
+            Typed::Words(_) | Typed::Price(_) if suggested.services.is_empty() => View::Found {
                 services: found.clone(),
                 marked: self.picked,
                 scroll: moved,

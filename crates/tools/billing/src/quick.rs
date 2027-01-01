@@ -38,6 +38,38 @@ pub fn typed<'a>(text: &str, services: &'a [Service]) -> Typed<'a> {
     }
 }
 
+/// Shortcuts that begin the way the box does, the shortest first so that an exact
+/// one leads.
+#[derive(Debug)]
+pub struct Suggestions<'a> {
+    pub qty: Option<u32>,
+    /// The letters typed so far, which each shortcut starts with.
+    pub part: String,
+    pub services: Vec<&'a Service>,
+}
+
+pub fn suggest<'a>(text: &str, services: &'a [Service]) -> Suggestions<'a> {
+    let text = text.trim().to_lowercase();
+    let digits = text.len() - text.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let (number, part) = text.split_at(digits);
+    let qty = number.parse::<u32>().ok().filter(|q| *q > 0);
+    let part = part.trim().to_owned();
+    let mut found: Vec<&Service> = Vec::new();
+    if !part.is_empty() && (number.is_empty() || qty.is_some()) {
+        found = services
+            .iter()
+            .filter(|s| s.shown && s.shortcut.to_lowercase().starts_with(&part))
+            .collect();
+        found.sort_by_key(|s| s.shortcut.len());
+        found.truncate(6);
+    }
+    Suggestions {
+        qty,
+        part,
+        services: found,
+    }
+}
+
 /// True if the customer pays exactly `paise` for one, or for one of the time steps.
 pub fn costs(service: &Service, paise: i64) -> bool {
     match service.charged() {
@@ -249,6 +281,16 @@ mod tests {
         assert!(matches!(typed("0x", &all), Typed::Words(_)));
         assert!(costs(&all[3], 2000) && costs(&all[1], 300));
         assert_eq!(minutes_for(&all[3], 2000), Some(30));
+    }
+
+    #[test]
+    fn a_part_of_a_shortcut_suggests_the_rest() {
+        let all = list();
+        let found = suggest("25x", &all);
+        let shortcuts: Vec<&str> = found.services.iter().map(|s| s.shortcut.as_str()).collect();
+        assert_eq!((found.qty, shortcuts), (Some(25), vec!["x", "x2", "xfs"]));
+        assert_eq!(suggest("25xf", &all).services[0].shortcut, "xfs");
+        assert!(suggest("25", &all).services.is_empty());
     }
 
     #[test]

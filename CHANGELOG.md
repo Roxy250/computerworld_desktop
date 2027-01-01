@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Billing search: shortcuts are suggested while typing; Tab fills one in, arrows choose, Enter adds.
 - Side menu: date and time, and two PC timers (count up, or down from set minutes with sound and a
   notification). "Stop and bill" adds the internet charge; a part slot costs the next one.
 - Receipts: a second format, long sideways strips (6 a sheet), chosen in Settings. In the block format
