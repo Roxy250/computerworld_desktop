@@ -16,6 +16,7 @@ use egui::{TextureHandle, Ui};
 use image::RgbImage;
 
 use crate::options::{Kind, Options};
+use crate::pages::PagesTool;
 use crate::run::{Action, Done, run};
 use crate::{Output, size_text};
 
@@ -282,6 +283,7 @@ pub struct ConverterScreen {
     selected: usize,
     options: Options,
     tools: [Tool; 4],
+    pages: PagesTool,
 }
 
 impl ConverterScreen {
@@ -294,8 +296,13 @@ impl ConverterScreen {
             for (index, kind) in Kind::ALL.into_iter().enumerate() {
                 ui.selectable_value(&mut self.selected, index, kind.name());
             }
+            ui.selectable_value(&mut self.selected, Kind::ALL.len(), "Merge and split");
         });
         ui.separator();
+        if self.selected == Kind::ALL.len() {
+            self.pages.show(ui);
+            return;
+        }
         let kind = Kind::ALL[self.selected.min(Kind::ALL.len() - 1)];
         let Some(tool) = self.tools.get_mut(self.selected) else {
             return;

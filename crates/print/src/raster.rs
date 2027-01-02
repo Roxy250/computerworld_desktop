@@ -1,12 +1,17 @@
 //! Turns a PDF page into a picture, for the tools that cut cards out of one.
 
+use std::sync::Arc;
+
 use cw_core::Result;
 use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_interpret::util::TransformExt;
+use hayro::hayro_syntax::object::dict::keys::{ANNOTS, AP, F, SUBTYPE};
+use hayro::hayro_syntax::object::{Array, Dict, Name};
+use hayro::hayro_syntax::{LoadPdfError, Pdf};
 use hayro::kurbo::Affine;
 use hayro::vello_cpu::color::palette::css::WHITE;
 use hayro::vello_cpu::{Pixmap, RasterizerSettings, RenderContext, Resources, TargetInit};
-use hayro::{PixmapSettings, RenderCache, RenderSettings, hayro_syntax::Pdf, render, render_into};
+use hayro::{PixmapSettings, RenderCache, RenderSettings, render, render_into};
 use image::RgbImage;
 
 use crate::Area;
@@ -14,6 +19,9 @@ use crate::source::invalid;
 
 /// Largest side of a rendered page, in pixels.
 const LIMIT: f32 = 12_000.0;
+
+/// Annotation flags: hidden, and not shown on screen.
+const NOT_SHOWN: u32 = (1 << 1) | (1 << 5);
 
 /// A PDF without a password, ready to render.
 pub struct RasterPdf {
@@ -28,6 +36,39 @@ impl RasterPdf {
             return Err(invalid("This PDF has no pages"));
         }
         Ok(Self { pdf })
+    }
+
+    /// Like `open`, for a file that may be locked. `password` is only used when needed.
+    pub(crate) fn unlock(bytes: Arc<Vec<u8>>, password: &str) -> Result<Self> {
+        let pdf = match Pdf::new_with_password(bytes.clone(), "") {
+            Err(LoadPdfError::Decryption(_)) => Pdf::new_with_password(bytes, password),
+            other => other,
+        }
+        .map_err(|e| match e {
+            LoadPdfError::Decryption(_) => invalid("Locked: type its password, then add it again"),
+            LoadPdfError::Invalid => invalid("This PDF could not be read; it may be damaged"),
+        })?;
+        if pdf.pages().is_empty() {
+            return Err(invalid("This PDF has no pages"));
+        }
+        Ok(Self { pdf })
+    }
+
+    /// Whether page `index` has filled boxes, stamps or notes drawn over it.
+    pub(crate) fn has_marks(&self, index: usize) -> bool {
+        let Some(page) = self.pdf.pages().get(index) else {
+            return false;
+        };
+        let Some(marks) = page.raw().get::<Array<'_>>(ANNOTS) else {
+            return false;
+        };
+        marks.iter::<Dict<'_>>().any(|mark| {
+            let link = mark
+                .get::<Name<'_>>(SUBTYPE)
+                .is_some_and(|name| name.as_ref() == b"Link");
+            let hidden = mark.get::<u32>(F).unwrap_or(0) & NOT_SHOWN != 0;
+            !link && !hidden && mark.contains_key(AP)
+        })
     }
 
     pub fn page_count(&self) -> usize {

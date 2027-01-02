@@ -5,6 +5,7 @@ mod compress;
 mod convert;
 mod export;
 mod options;
+mod pages;
 mod run;
 mod screen;
 mod topdf;

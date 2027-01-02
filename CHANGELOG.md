@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- PDF tools: a "Merge and split" tab to join PDFs, reorder, turn or remove pages, and save one file
+  or one file per page. Locked files open with their password.
 - Billing search: shortcuts are suggested while typing; Tab fills one in, arrows choose, Enter adds.
 - Side menu: date and time, and two PC timers (count up, or down from set minutes with sound and a
   notification). "Stop and bill" adds the internet charge; a part slot costs the next one.

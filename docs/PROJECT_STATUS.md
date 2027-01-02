@@ -34,9 +34,11 @@ comment block, which leaves the picture unchanged.
   `ffmpeg`, `ffprobe`, `yt-dlp` and optionally Deno from the Settings folder, beside the app, or PATH.
 - Not yet tried on Windows by hand: dialogs, printing, downloads, the hidden console window, Cancel.
 - Known: closing the app during a media job can leave the program running and a `part-` file behind.
-- Not done: HEIC/AVIF input, password-protected PDFs in these tools.
-- Ideas, not approved: PDF merge/split/reorder, remove a known PDF
-  password, scan cleanup.
+- Merge and split (3 Jan, branch `tools/pdf-pages`, owner still to try): join, reorder, turn, leave
+  out and split pages; takes locked PDFs when the password is typed. Pages with filled boxes or
+  stamps are saved as pictures. Checked by tests and a screen check on Linux, not on Windows by hand.
+- Not done: HEIC/AVIF input, password-protected PDFs in the other four tools.
+- Ideas, not approved: scan cleanup.
 
 **QR codes: built 26 Dec, waiting for the owner's check** (`crates/tools/qr`). Link or map, WhatsApp,
 UPI payment, contact card, text; logo, picture behind, colour, Save PNG, print on A4. Sample codes

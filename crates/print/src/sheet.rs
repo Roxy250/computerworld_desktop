@@ -90,7 +90,7 @@ impl Font {
 
 /// A picture ready to be placed any number of times; it is stored once.
 #[derive(Clone)]
-pub struct Picture(Image);
+pub struct Picture(pub(crate) Image);
 
 impl Picture {
     pub fn new(picture: &RgbImage) -> Self {
